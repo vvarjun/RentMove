@@ -1,0 +1,5 @@
+# Inject secrets through the production environment or a secret manager.
+# The current checkout is test-mode only and rejects live Razorpay keys.
+app:
+  razorpay-key-id: ${RAZORPAY_KEY_ID:}
+  razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}

@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/rentmove}
+    username: ${DB_USER:rentmove}
+    password: ${DB_PASSWORD:rentmove_dev}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 30MB
+app:
+  jwt-secret: ${JWT_SECRET:local-dev-secret-change-before-production-1234567890}
+  cors-origin: ${CORS_ORIGIN:http://localhost:4200}
+  upload-dir: ${UPLOAD_DIR:uploads}
+  demo-data: ${DEMO_DATA:false}
+  razorpay-key-id: ${RAZORPAY_KEY_ID:}
+  razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+  billing:
+    commission-free-percent: ${COMMISSION_FREE_PERCENT:5}
+    commission-premium-percent: ${COMMISSION_PREMIUM_PERCENT:2}
+    premium-price: ${PREMIUM_PRICE:499}
+    premium-days: ${PREMIUM_DAYS:30}

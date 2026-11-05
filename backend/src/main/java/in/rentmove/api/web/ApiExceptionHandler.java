@@ -1,0 +1,39 @@
+package in.rentmove.api.web;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Instant;
+
+/** Returns a small JSON body for API errors so the Angular client can show a useful message. */
+@RestControllerAdvice public class ApiExceptionHandler {
+ public record ApiError(Instant timestamp,int status,String error,String detail,String path){}
+
+ @ExceptionHandler(ResponseStatusException.class)
+ public ResponseEntity<ApiError> status(ResponseStatusException ex,HttpServletRequest request){
+  HttpStatus status=HttpStatus.resolve(ex.getStatusCode().value());
+  if(status==null)status=HttpStatus.BAD_REQUEST;
+  String detail=ex.getReason()==null?status.getReasonPhrase():ex.getReason();
+  return body(status,detail,request);
+ }
+
+ @ExceptionHandler(MethodArgumentNotValidException.class)
+ public ResponseEntity<ApiError> validation(MethodArgumentNotValidException ex,HttpServletRequest request){
+  String detail=ex.getBindingResult().getFieldErrors().stream().findFirst()
+    .map(f->f.getField()+": "+f.getDefaultMessage()).orElse("Invalid request");
+  return body(HttpStatus.BAD_REQUEST,detail,request);
+ }
+
+ @ExceptionHandler(HttpMessageNotReadableException.class)
+ public ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException ex,HttpServletRequest request){
+  return body(HttpStatus.BAD_REQUEST,"Malformed request body",request);
+ }
+
+ private ResponseEntity<ApiError> body(HttpStatus status,String detail,HttpServletRequest request){
+  return ResponseEntity.status(status).body(new ApiError(Instant.now(),status.value(),status.getReasonPhrase(),detail,request.getRequestURI()));
+ }
+}

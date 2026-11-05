@@ -1,0 +1,9 @@
+node_modules/
+target/
+dist/
+.angular/
+uploads/
+.env
+backend/application-local-secrets.yml
+.idea/
+.DS_Store
