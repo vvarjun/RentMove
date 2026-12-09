@@ -1,5 +1,7 @@
 # Inject secrets through the production environment or a secret manager.
-# The current checkout is test-mode only and rejects live Razorpay keys.
+# Production rejects test keys; live mode requires a webhook secret of at least 16 characters.
 app:
   razorpay-key-id: ${RAZORPAY_KEY_ID:}
   razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+  razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  razorpay-api-url: ${RAZORPAY_API_URL:https://api.razorpay.com/v1}

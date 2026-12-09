@@ -17,6 +17,10 @@ import java.math.BigDecimal; import java.time.Instant;
  @Column(name="paid_at") public Instant paidAt=Instant.now();
  @ManyToOne(fetch=FetchType.EAGER) @JoinColumn(name="recorded_by") public AppUser recordedBy;
  public String note;
+ @Column(name="provider_order_id") public String providerOrderId;
+ @Column(name="provider_payment_id") public String providerPaymentId;
+ @Column(name="intent_id") public Long intentId;
+ @Column(name="idempotency_key") public String idempotencyKey;
  public enum Type { RENT,BILL,DEPOSIT,COMMISSION,SUBSCRIPTION }
  public enum Method { UPI,CARD,NETBANKING,BANK_TRANSFER,CASH,AUTO_DEBIT,MOCK }
  public enum Status { SUCCESS,PENDING,FAILED }

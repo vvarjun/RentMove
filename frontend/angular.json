@@ -26,7 +26,11 @@
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "options": {
-            "buildTarget": "rentmove:build"
+            "buildTarget": "rentmove:build",
+            "allowedHosts": [
+              ".trycloudflare.com",
+              ".ngrok-free.app"
+            ]
           }
         }
       }

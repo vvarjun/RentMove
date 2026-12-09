@@ -9,11 +9,14 @@ import jakarta.persistence.*; import java.math.BigDecimal; import java.time.Inst
  @Enumerated(EnumType.STRING) public Category category;
  @Enumerated(EnumType.STRING) @Column(name="property_type") public PropertyType propertyType;
  public BigDecimal price;
+ @Column(name="nightly_rate") public BigDecimal nightlyRate;
  @Column(name="area_sqft") public BigDecimal areaSqft;
  @Column(name="image_url") public String imageUrl;
  @Enumerated(EnumType.STRING) @Column(name="stay_type",nullable=false) public StayType stayType=StayType.UNSPECIFIED;
  @Column(name="available_from") public LocalDate availableFrom;
  @Column(name="available_until") public LocalDate availableUntil;
+ @Column(name="security_deposit") public BigDecimal securityDeposit;
+ @Column(name="rental_conditions",length=2000) public String rentalConditions;
  @OneToMany(mappedBy="property",cascade=CascadeType.ALL,orphanRemoval=true,fetch=FetchType.EAGER)
  @OrderBy("sortOrder asc") public List<PropertyImage> images=new ArrayList<>();
  @Enumerated(EnumType.STRING) public Status status=Status.ACTIVE;

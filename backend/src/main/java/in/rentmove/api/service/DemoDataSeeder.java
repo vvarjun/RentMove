@@ -101,7 +101,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     today.minusMonths(2).withDayOfMonth(1),null,Agreement.TermType.LONG_TERM,
     "11-month tenancy. Rent due on the 5th. Water and electricity billed separately."));
   agreements.send(longTerm.id(),owner);
-  agreements.accept(longTerm.id(),tenant);
+  agreements.activateDemo(longTerm.id(),tenant);
 
   List<BillingService.InvoiceView> rent=billing.listInvoices(tenant).stream()
     .filter(i->i.agreementId().equals(longTerm.id())).toList();
@@ -168,7 +168,10 @@ public class DemoDataSeeder implements ApplicationRunner {
   p.state="Kerala";p.category=category;p.propertyType=type;p.price=price;p.areaSqft=area;
   if(category==Property.Category.RENT){
    p.stayType=title.contains("cottage")||title.contains("Heritage")?Property.StayType.SHORT_TERM:Property.StayType.LONG_TERM;
+   if(p.stayType==Property.StayType.SHORT_TERM)p.nightlyRate=new BigDecimal("1800.00");
    p.availableFrom=LocalDate.now().minusMonths(3);p.availableUntil=LocalDate.now().plusYears(1);
+   p.securityDeposit=price.multiply(new BigDecimal("2"));
+   p.rentalConditions="Please discuss pets and occupancy with the owner. Utilities are billed separately.";
   }
   p.imageUrl=images.length==0?null:images[0];
   for(int i=0;i<images.length;i++){PropertyImage img=new PropertyImage();img.property=p;img.url=images[i];img.sortOrder=i;p.images.add(img);}

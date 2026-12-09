@@ -1,8 +1,8 @@
 # RentMove — Rental operations for Kerala
 
-Kerala-first rental platform for **short and long-term homes**. Owners list properties and run tenancies end to end; tenants get a clear agreement, rent invoices, utility bills and a payment trail in one place.
+Kerala-first rental platform for **short stays and long-term home listings**. Short stays are bookable end to end; long-term homes are advertised for enquiries. The long-term agreement backend is retained for a later release and gated off in the `prod` profile.
 
-The app is a working MVP, not a production-ready commercial platform. Most payment flows are simulated ledger entries. An optional Razorpay test-mode checkout is available for rent invoices; e-signing and real collection are not implemented.
+The app is a working MVP, not a production-ready commercial platform. Most internal payment flows are simulated ledger entries. Razorpay checkout now has a provider-backed core for rent invoices and short stays (live keys only in the `prod` profile, test keys in lower environments); it has been exercised against a local provider stub, not a live merchant account. Refunds, signed webhooks, reconciliation and manual owner settlement are implemented, but a real-money pilot still needs provider approval, operational review and the release gates below. A sandbox Aadhaar-style eSign and e-stamp flow demonstrates the signing product, but it is **not legally binding** and must not be used with real parties.
 
 ## What is implemented
 
@@ -10,19 +10,29 @@ The app is a working MVP, not a production-ready commercial platform. Most payme
 - Spring Boot REST API with PostgreSQL, Flyway, Bean Validation, JWT auth and roles (`USER`, `OWNER`, `ADMIN`)
 - Public listing search, property details, owner listing management, authenticated enquiries
 - Rental search by short/long stay and an inclusive requested date range. Owners specify the stay type and one availability window when creating or editing a listing.
+- Owners can enter a separate nightly rate for short stays. Checkout uses Razorpay **test** keys in lower environments and **live** keys only in `prod`; the simulation remains available as a labelled demo. The platform commission is **retained from the owner payout** (default 10% free / 7% Premium) and is shown in the quote and owner dashboard. Owner payouts are recorded manually by an operator; no automatic bank transfers are made.
+- Authenticated users can request an indicative quote at `GET /api/short-stays/quote?propertyId=...&checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD`. It prices nights and checks availability including the checkout-day cleaning buffer, but does not hold dates or initiate payment.
+- A short-stay **simulation** remains available in non-production profiles: the guest accepts cancellation terms, receives a hold and can simulate payment to confirm a booking. Owners can cancel and record a simulated full refund; guests can cancel under the displayed policy. **No Razorpay call or real payment/refund occurs.** The simulation is disabled in `prod` and can be disabled elsewhere with `APP_SHORT_STAY_TEST_HOLDS=false`. Never use it with real customers or funds.
+- A separate **Razorpay test-mode short-stay checkout** is available in non-production profiles when `rzp_test_...` keys are configured. It creates a test order, verifies the checkout signature and captured payment, then confirms the held dates. Test refunds and late-capture reconciliation remain manual. See [Razorpay test checkout for short stays](#razorpay-test-checkout-for-short-stays).
+- **Land & plots section** — a dedicated home-page section lists plot ads for sale or lease, with a "See all plot ads" shortcut. Plots are advertising-only: no booking, agreement or payment, and the detail page tells buyers to verify title, approvals and boundaries directly with the owner.
 - Private enquiry conversations: owners and tenants can exchange messages about terms before the owner prepares an agreement. Use Refresh to check for replies; live notifications are not implemented.
 - Multi-photo listings: owners upload up to 10 JPG/PNG/WebP/GIF photos per property (8 MB each); the first photo is the cover, and the detail page shows a thumbnail gallery
 - Angular 19 standalone UI for browse, login, owner dashboard and listing creation with drag-free photo upload
 
 **Rental operations**
-- **Agreements / contracts** — owner creates a draft against a rental listing, sends it, tenant accepts or declines. States: `DRAFT → PENDING_TENANT → ACTIVE → TERMINATED/CANCELLED`. An active agreement locks the property to one tenancy.
+- **Long-term listings are advertising-only** — tenants send an enquiry with their dates and questions; an enquiry never reserves dates or creates an agreement. The agreement/eSign/renewal backend is still present for a later release, but every write under `/api/agreements/**` returns 503 in `prod` until legal, stamping and provider work is complete. Local/demo profiles keep the full agreement flow. Confirmed agreements (where enabled) cannot overlap.
+- **Renewal on request** — within 90 days of an active 11-month agreement's end, either party can request renewal; the other party approves or declines. Approval creates a **fresh 11-month agreement** for the following term after a new availability check; the original stays active until the fresh one is signed and confirmed by both parties. Nothing renews automatically. Each term needs a fresh agreement and applicable stamp duty. This is product behaviour, not legal advice: a legally valid e-signature and government registration are not implemented, and state stamp/tenancy rules must be reviewed with counsel.
+- Long-term agreement participants can download a **review-only PDF summary** of recorded terms. It is not the linked legal template, a complete agreement, or proof of signing. The initial PDF implementation supports Latin-1 text only and refuses unsupported characters rather than altering them.
+- Executed PDFs are stored in a configured private S3-compatible bucket. Both parties can download the current document and must separately confirm its ID and SHA-256 hash; replacing it resets confirmations. RentMove does not independently verify signatures or stamping.
+- **Sandbox online signing (demo/local only)** — pending long-term agreements show an Aadhaar-style eSign panel. Each party enters the last four Aadhaar digits, gives consent, receives a sandbox OTP on screen, and signs; the second signature records a demo e-stamp, seals the PDF and activates the agreement after a fresh availability check. Every record is labelled `SANDBOX` / `DEMO` and is **not** an Aadhaar eSign, a government e-stamp or a legally binding contract. A public `/verify/:code` page confirms the recorded code, parties (masked), document hash and e-stamp status. See [Sandbox eSign and e-stamp](#sandbox-esign-and-e-stamp).
 - **Rent invoices** — monthly invoices generated from the agreement start date, anchored to the owner's billing day. Final partial periods are pro-rated by days.
 - **Payments** — tenant "pay now" (UPI/card/net-banking, simulated) or owner "record payment" (cash/bank transfer). Partial rent payments supported. Every payment is written to a ledger.
 - **Auto-debit** — tenant sets up a mock UPI AutoPay / eNACH / card mandate per agreement, can revoke it, and can run due auto-debits. Items over a mandate limit are skipped and reported.
 - **Utility bills** — separate water/electricity/internet/maintenance bill module tied to the active agreement. Owner raises, voids or records an offline payment; tenant pays.
-- **Commission** — one-time platform commission on each signed agreement, configurable (default **5% free / 2% Premium**). Owner settles it in the app (mock).
-- **Premium subscription** — owner subscribes (default ₹499 / 30 days, mock) to unlock the full per-property outlook and the reduced commission rate.
-- **Dashboards** — owner portfolio totals (rent roll, collected this month, outstanding/overdue rent, utility dues, deposits held, commission due) plus per-property outlook for Premium. Tenant home shows active rentals, next rent due, outstanding rent and bills.
+- **Commission** — one-time platform commission on each signed long-term agreement (default **5% free / 2% Premium**), settled by the owner in the app (mock); applies when the long-term backend is re-enabled. Short-stay commission is **retained from the owner payout** (default **10% free / 7% Premium**); the guest pays only the quoted stay total.
+- **Premium subscription** — owner subscribes (default ₹499 / 30 days, mock) to unlock revenue and occupancy analytics, per-property and per-stay payout statements, priority marketplace placement with a **Premium host** badge, and reduced commission on short stays (and on long-term signings when that backend is re-enabled).
+- Repeating a subscription purchase while Premium is active returns the existing plan without another ledger entry. A new purchase is allowed after cancellation or expiry; automatic renewal is not implemented.
+- **Dashboards** — owner portfolio totals (rent roll, collected this month, outstanding/overdue rent, utility dues, deposits held, commission due, short-stay commission and payouts due) plus Premium analytics and payout detail. Tenant home shows active rentals, next rent due, outstanding rent and bills.
 - **Payment history** — role-aware ledger showing incoming and outgoing entries for owners, and outgoings for tenants.
 
 ## Run
@@ -35,6 +45,83 @@ The app is a working MVP, not a production-ready commercial platform. Most payme
 If port 8080 is already busy, run the API on another port with
 `mvn spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`, then start the UI with
 `API_PROXY_TARGET=http://localhost:8081 npm start`. The dev proxy reads `API_PROXY_TARGET` and defaults to `http://localhost:8080`.
+
+To load the local Razorpay **test** keys and enable private local storage for executed agreements, start the API with the local profile:
+`mvn spring-boot:run -Dspring-boot.run.profiles=local`. Uploaded signed PDFs are then kept in `backend/private-agreements/` (gitignored). Production must configure `app.agreement-bucket` (S3) instead; local disk storage is only used when no bucket is set.
+
+### Reset short-stay test data
+
+To clear short-stay holds, simulated bookings and Razorpay test orders for a fresh test, run:
+
+```bash
+CONFIRM_RESET=yes ./scripts/reset-short-stay-demo.sh
+```
+
+This does not delete users, properties, long-term agreements, invoices or payments.
+
+### Demo listings and browser session
+
+Add the curated, clearly illustrative Kerala listings (Fort Kochi, Kakkanad, Marine Drive, Munnar, Kumarakom, Varkala, Wayanad, Marari) with:
+
+```bash
+BASE=http://localhost:8080 python3 scripts/seed-demo-kerala-listings.py
+```
+
+The script is idempotent and skips titles that already exist. Titles, localities and rent levels are inspired by public Kerala rental/homestay listings; the photos are Unsplash images and the records are sample presentation data, not real offers.
+
+Login state is stored in browser cookies (`rentmove_token`, `rentmove_role`, `rentmove_last_active`) with `SameSite=Lax` and `Secure` on HTTPS, so a refresh keeps you signed in. After **30 minutes of inactivity** the app shows a warning and then signs out automatically, clearing the cookies. For a shorter demo timeout set `localStorage.setItem('rentmove_idle_minutes','0.2')` before logging in. These are JavaScript-written cookies for the demo only; production should use server-issued HttpOnly cookies.
+
+### Google Sign-In
+
+The login page supports Google Sign-In through Google Identity Services:
+
+- Set `GOOGLE_CLIENT_ID=<your OAuth web client ID>` for the backend and restart it. `GET /api/auth/google/config` then reports `enabled: true`, and the official Google button is rendered. The ID token is verified with Google's tokeninfo endpoint (audience and email verification are checked) before RentMove issues its own JWT. New Google users are created as tenants; existing users keep their role.
+- Without a Client ID, the **local** profile enables a clearly labelled **“Continue with Google (demo)”** button that signs in a sample account (no Google account or credentials needed). Choose Tenant or Property owner with the dropdown. This fallback is disabled automatically in `prod` and can be turned off with `GOOGLE_DEMO_ENABLED=false`.
+
+The account menu in the header (avatar + display name) opens **Account details**, **Settings**, **Dashboard** and **Log out**. Settings includes the inactivity timeout used by the cookie-based session. Sign-in provider, name and email are stored with the session cookies. These are demo cookies, not server-issued HttpOnly sessions; production should use HttpOnly cookies and a proper OAuth backend flow.
+
+### Sandbox eSign and e-stamp
+
+Pending long-term agreements expose an online signing panel in demo/local profiles (writes are disabled in `prod`). It is a **product demonstration**, not a legal signing service:
+
+1. Each party enters the last four Aadhaar digits and gives explicit consent. The full Aadhaar number is never collected or stored.
+2. `POST /api/agreements/{id}/esign/start` creates a six-digit OTP. In sandbox mode the OTP is returned in the response and shown on screen because no SMS or Aadhaar provider is connected. It expires after 10 minutes; five wrong attempts fail the request.
+3. `POST /api/agreements/{id}/esign/verify` records the signature time, IP, user agent, consent version and a sandbox certificate serial in `agreement_esign_audit`.
+4. After both parties sign, the API records a **demo** e-stamp, appends a signing and e-stamp page to the review PDF, stores it as the executed document with a SHA-256 hash, and activates the agreement after a fresh availability check.
+5. `GET /api/verify/{code}` (public) confirms the record with masked names. The UI route is `/verify/:code`.
+
+This is not an Aadhaar eSign. It does not use Aadhaar e-KYC, a DSC, a licensed ASP or a real e-stamp, and creates no legal obligation. The implementation is `SandboxEsignProvider`; `EsignProvider` is the adapter boundary for a licensed provider. To go live you must:
+
+- contract a licensed eSign ASP (for example Digio, Leegality or NSDL) and implement its hosted Aadhaar eSign/e-KYC flow, consent, redirect/callback signature verification and DSC;
+- integrate a real Kerala e-stamp purchase, including duty calculation, certificate number and embedding in the final PDF;
+- add provider webhooks, idempotency, retention and reconciliation;
+- obtain Indian legal review of the agreement template, stamp duty and the registration boundary.
+
+Never present a sandbox record as legally signed, stamped or verified.
+
+### Temporary public preview
+
+Keep the API and UI running, then expose the UI (the UI proxies `/api` to the backend).
+
+**Current setup — Cloudflare quick tunnel (free, URL changes on restart):**
+
+```bash
+brew install cloudflared
+./scripts/demo-tunnel.sh            # prints the public https://*.trycloudflare.com URL
+./scripts/demo-tunnel.sh --restart  # same, but reconnects automatically if it drops
+```
+
+The script checks that the UI is up, writes the current URL to `/tmp/rentmove-tunnel-url.txt` and logs to `/tmp/cloudflared.log`. Each restart produces a new random URL, so re-share the link if the tunnel is restarted.
+
+**Optional stable hostname (ngrok free plan):** every ngrok account gets one permanent dev domain, so the link survives restarts. This needs a free account and authtoken.
+
+```bash
+brew install ngrok/ngrok/ngrok
+ngrok config add-authtoken <YOUR_TOKEN>   # once, from dashboard.ngrok.com
+ngrok http 4200                            # reuses your account's <name>.ngrok-free.app
+```
+
+Free-plan ngrok visitors see a one-time "Visit site" interstitial that is suppressed for 7 days per browser. The Angular dev server allows both `.trycloudflare.com` and `.ngrok-free.app` hosts. Neither option has an uptime guarantee, and anyone with the link can access the demo accounts and create test records. Use test-mode Razorpay only, do not upload real documents or personal data, and stop the tunnel after the demo.
 
 ### Demo data
 
@@ -62,18 +149,46 @@ On the owner dashboard, choose **Edit listing & photos** to update a listing (in
 
 For date-filtered search, owners must specify both availability dates. Existing listings default to an unspecified stay type and no dates until their owner edits them. Date search only returns rentals whose owner-provided window covers the entire requested range and does not overlap a confirmed agreement, owner block or unexpired hold. **Start and end dates are both inclusive**, preserving existing agreements and billing: a new stay can start the day after the previous end date. A blank agreement end date blocks indefinitely. Results are indicative until an agreement is confirmed.
 
-On the owner dashboard, open **Calendar** for a property to see confirmed agreements, block or unblock dates, or place a 1–168 hour hold on the dates of a draft/pending agreement with an end date. Drafts and invitations alone do not reserve dates. A hold expires automatically and is released when its agreement is accepted, declined or closed. Confirmation rechecks conflicts under a per-property database lock; a PostgreSQL exclusion constraint additionally prevents overlapping confirmed agreements. Owners can currently set one broad availability window plus individual blocks, rather than recurring or multiple availability windows. Holds require manual creation and have no notifications or automated payment expiry workflow.
+On the owner dashboard, open **Calendar** for a property to see what reserves it: active agreements, short-stay bookings, owner blocks and temporary holds. An active agreement is shown as a derived entry — no separate `calendar_blocks` row is created, and it cannot be removed from the calendar; terminate the agreement to release the dates. Only owner blocks and temporary holds are removable. Cancelled and expired holds are hidden because they no longer reserve anything. Owners can block dates or place a 1–168 hour hold on the dates of a draft/pending agreement with an end date; the hold panel is only shown when such an agreement exists. Drafts and invitations alone do not reserve dates. A hold expires automatically and is released when its agreement is accepted, declined or closed. Confirmation rechecks conflicts under a per-property database lock; a PostgreSQL exclusion constraint additionally prevents overlapping confirmed agreements. Owners can currently set one broad availability window plus individual blocks, rather than recurring or multiple availability windows. Holds require manual creation and have no notifications or automated payment expiry workflow.
 
 ### Razorpay test checkout for rent
 
 Create Razorpay **test-mode** API keys in the Razorpay dashboard; never commit them. Start the backend with `RAZORPAY_KEY_ID=rzp_test_...` and `RAZORPAY_KEY_SECRET=...` in its environment. Log in as a tenant with an outstanding invoice and choose **Razorpay test checkout** on Rent. Razorpay Checkout loads from Razorpay, so internet access is required. Use Razorpay's current test-payment instructions. The server creates the INR order for the invoice balance and verifies the checkout signature and the captured payment's order, currency and amount before writing a test ledger entry. Only test keys are accepted.
 
-For local development, put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the ignored `backend/.env` file, and start from the `backend` directory with `mvn spring-boot:run -Dspring-boot.run.profiles=local`. The local profile imports that file; the older `application-local-secrets.yml` file is no longer loaded. Do not share either file. The `prod` profile reads environment variables, which should be supplied by a deployment secret manager. **The current checkout still rejects live keys in every profile**; the production profile does not make this integration production-ready.
+For local development, put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the ignored `backend/.env` file, and start from the `backend` directory with `mvn spring-boot:run -Dspring-boot.run.profiles=local`. The local profile imports that file; the older `application-local-secrets.yml` file is no longer loaded. Do not share either file. The `prod` profile reads environment variables, which should be supplied by a deployment secret manager. Live keys are rejected outside `prod`, and test keys are rejected in `prod`; live mode also requires `RAZORPAY_WEBHOOK_SECRET`. Provider keys must come from a secret manager, and the production profile alone does not make this integration production-ready.
 
 These keys identify RentMove's Razorpay merchant account, not each tenant. Automatically paying individual property owners would require a separate provider-supported marketplace onboarding and settlement integration; it is not implemented.
 
-Without test credentials, checkout returns 503; the separately labelled mock payment remains available. Utility bills, subscriptions, commission and auto-debit remain simulations. This integration does not transfer money to owners and is not production-ready: webhooks, reconciliation/recovery for interrupted checkout, refunds, settlement and other operational controls are still needed. If an invoice changes while checkout is open, verification can fail after capture and requires manual test reconciliation; do not retry blindly.
+Without credentials, online checkout returns 503; the separately labelled mock payment remains available. Utility bills, subscriptions, commission and auto-debit remain simulations. Provider payments, signed webhooks, refunds and reconciliation are implemented for invoices and short stays, but owner transfers are recorded manually and a live launch still requires provider approval, security review and the release gates in [docs/PRODUCTION-GROUNDWORK.md](docs/PRODUCTION-GROUNDWORK.md). If an invoice changes while checkout is open, verification can fail after capture and requires operator reconciliation; do not retry blindly.
 
+### Razorpay test checkout for short stays
+
+Short stays use a separate test-only order table and API; they are not part of the rent-invoice ledger. With `rzp_test_...` keys configured in a non-production profile:
+
+1. The guest selects dates, accepts the cancellation terms and chooses **Pay with Razorpay test checkout**.
+2. RentMove creates a 15-minute hold, then asks the server to create an INR test order for `nightly rate × nights`. There is no short-stay deposit.
+3. Razorpay Checkout opens in test mode. The server verifies the checkout signature and then fetches the payment to confirm it is **captured**, uses the same order, is in INR, and matches the order amount.
+4. Only then is the booking confirmed. The checkout date stays blocked for cleaning.
+
+A test order is reused if checkout is reopened while the hold is valid. Duplicate callbacks are idempotent. If payment is captured after the hold expired or the listing changed, the booking is **not** confirmed; the order is marked `LATE_CAPTURE` and shown to the guest and owner as **NOT CONFIRMED** for manual reconciliation in the Razorpay test dashboard. Closing checkout or an ambiguous provider response locks the page out of retrying to avoid a duplicate payment; reconcile first.
+
+The UI now uses the generic checkout endpoints in both modes; the separate test-only order API remains for the isolated regression. Provider refunds follow the displayed policy (full at least 24 hours before 2 PM IST check-in, 50% within 24 hours, no guest self-service at or after check-in, owner cancellation full) and use a provider idempotency key. Signed webhooks can settle a capture after the browser closes, and event replays are deduplicated. Manual owner settlement records the external bank transfer; nothing is transferred automatically. Live mode still requires a real merchant account, webhook configuration and operational review. Never describe test payments as real.
+
+The isolated regression is `scripts/test-short-stay-razorpay.py`. It defaults to `BASE=http://localhost:8087` and can start a local fake provider with `--fake-provider`; that fake is not Razorpay and cannot validate real provider behaviour. Start the API with `SPRING_PROFILES_ACTIVE=test`, `APP_RAZORPAY_TEST_API_URL=http://127.0.0.1:9099/v1`, `RAZORPAY_KEY_ID=rzp_test_fake`, `RAZORPAY_KEY_SECRET=fake_secret` and an isolated database. Set `TEST_DB` to that database name to exercise late capture with `docker exec`. The override URL is restricted to a loopback stub in the `test` profile.
+
+
+### Provider payments (live pilot)
+
+Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the environment. In `prod`, a `rzp_live_...` key and a webhook secret of at least 16 characters are required; other profiles accept only `rzp_test_...` keys. `GET /api/payments/checkout/config` reports the active mode so the UI can label checkout correctly. `RAZORPAY_API_URL` may only be overridden to a loopback stub in the `test` profile.
+
+- `POST /api/payments/checkout/orders` — `{kind: RENT_INVOICE|SHORT_STAY, referenceId, requestKey}`. The server derives the amount and creates a provider order; the same request key reuses the same order.
+- `POST /api/payments/checkout/verify` — `{intentId, orderId, paymentId, signature}`. Verifies the checkout signature and the captured provider payment before writing the ledger entry or confirming the stay.
+- `POST /api/webhooks/razorpay` — public endpoint; verifies `X-Razorpay-Signature` against the raw body and deduplicates events. `payment.captured`, `payment.failed` and `refund.processed` are handled.
+- `POST /api/short-stays/{id}/cancel` — requests a provider refund under the cancellation policy (full for owners, full/50% for guests based on the 24-hour rule).
+- `GET /api/payments/bookings`, `GET /api/payments/intents` — per-user view of online bookings and payment state.
+- `GET /api/payments/admin/stuck`, `POST /api/payments/admin/reconcile/{id}`, `GET /api/payments/admin/payouts`, `POST /api/payments/admin/payouts/{bookingId}/mark-paid` — `ADMIN` operator tools for ambiguous payments and manual owner settlement. Owners see their own pending amounts at `GET /api/payouts/pending` and history at `GET /api/payouts`.
+
+Amounts are always paise from the server; the client never supplies a price. Webhook events are recorded before processing, so replays cannot apply a transition twice. Refunds carry a provider idempotency key. The flow was verified with a local fake provider via `scripts` in the test workspace; it has not been run against a live Razorpay account.
 
 ### Smoke test
 
@@ -85,14 +200,25 @@ BASE=http://localhost:8080 ./scripts/smoke-flow.sh
 
 For overlap, hold, block, search and concurrent-confirmation checks, run `BASE=http://localhost:8080 python3 scripts/test-calendar.py`. It creates labelled test accounts and records and does not delete existing data.
 
+For concurrent mock utility payment, commission and subscription checks, run `BASE=http://localhost:8080 python3 scripts/test-payment-races.py` against an isolated test database. It creates test accounts and records and does not delete them.
+
+`scripts/test-executed-agreements.py` checks private-document permissions, version replacement and activation against an isolated API and S3-compatible store. Its `--fake-s3` mode is an unauthenticated in-memory test stub and must only run locally; it is not suitable for production or real documents.
+
+Run `BASE=http://localhost:8080 python3 scripts/test-search-pagination.py` against an isolated database to check paginated date search. It creates labelled records and does not delete them.
+
+On an isolated database, `BASE=http://localhost:8080 python3 scripts/test-short-stay-holds.py` checks competing holds, idempotency, cleaning buffer, simulated booking and owner cancellation. It creates records and does not delete them.
+
+To add clearly labelled short-stay demo listings to an existing demo database, run `BASE=http://localhost:8080 python3 scripts/seed-demo-short-stays.py`. It logs in as `demo.owner@rentmove.local`, skips titles that already exist, and prints the guest account `demo.tenant@rentmove.local` / `password123`. These listings are for test bookings only; no real property or payment is involved.
+
 ### Try the full flow
-1. Register an **OWNER**, add a `RENT` property.
-2. Register a **USER** (tenant) with a second email.
-3. As the owner: **Agreements → create draft → send**.
-4. As the tenant: **My rentals → accept**. Rent invoices are generated and commission becomes due.
-5. As the tenant: enable auto-debit, pay an invoice and a utility bill (mock).
-6. As the owner: create a utility bill, record a cash payment, settle commission, open **Premium** and subscribe.
-7. Compare the owner dashboard before/after Premium: the per-property outlook unlocks.
+1. Register an **OWNER**, add a residential `RENT` property and set its stay type, deposit and conditions. Existing listings need these fields set before direct requests are enabled.
+2. Register a **USER** (tenant) with a second email. On the listing, select dates, review the terms and request owner approval. Questions and requests for changes are optional and do not themselves change the listed terms.
+3. In a local/demo profile, long-term requests can still be made: choose an end date within 11 months of the start. Either use the **sandbox eSign** panel (both parties sign with a screen-shown OTP; clearly not legally binding) or complete signing externally and have the owner upload the executed PDF. In the manual path, both parties download, review and confirm the same version. Agree any changes separately, update the listing and have the tenant submit a new request. Do not upload real documents until storage and privacy controls are reviewed.
+4. When both confirm, availability is rechecked and, if free, the tenancy activates, invoices are generated and commission becomes due. Separately, short stays offer instant booking through the simulation or Razorpay test checkout in non-production profiles; neither moves real money.
+5. Near the end of an active term, either party can request renewal on the **Agreements** page. The other party approves or declines; approval creates a fresh 11-month agreement after a new availability check, and it activates only after both parties confirm its executed PDF.
+6. As the tenant: enable auto-debit, pay an invoice and a utility bill (mock).
+7. As the owner: create a utility bill, record a cash payment, settle commission, open **Premium** and subscribe.
+8. Compare the owner dashboard before/after Premium: the per-property outlook unlocks.
 
 ## API overview
 
@@ -101,6 +227,10 @@ Auth: `POST /api/auth/register`, `POST /api/auth/login`
 Listings: `GET /api/properties`, `GET /api/properties/{id}`, `POST /api/properties` (OWNER, accepts `imageUrls: []`), `GET /api/properties/mine` (OWNER), `PATCH /api/properties/{id}/status` (OWNER), `POST /api/properties/{id}/images` (OWNER), `DELETE /api/properties/{id}/images/{imageId}` (OWNER)
 
 Rental search accepts `stayType=SHORT_TERM|LONG_TERM` and a paired `startDate` and `endDate` (`YYYY-MM-DD`, both inclusive). Listing writes accept `stayType=UNSPECIFIED|SHORT_TERM|LONG_TERM|BOTH`, `availableFrom` and `availableUntil`.
+
+Public search returns an array, now limited to 24 results by default. Use zero-based `page` and `size` (1–100) and inspect the `X-Has-More` response header to fetch subsequent pages. This is a change for clients that previously expected the complete catalogue in one response. Results can shift between pages as listings change.
+
+For `stayType=LONG_TERM` without date filters, search returns residential long-stay listings with a known next open date as `nextAvailableDate`. It uses the owner's availability window and excludes dates covered by confirmed agreements, calendar blocks and unexpired holds, including short-stay checkout-day buffers. Listings without an availability start date or with no open day in their window are omitted. The date is indicative only: it does not reserve the property or guarantee availability for a whole tenancy.
 
 Owner calendar: `GET /api/properties/{id}/calendar`, `POST /api/properties/{id}/calendar/blocks` (`startDate`, `endDate`), `POST /api/properties/{id}/calendar/holds` (`agreementId`, `hours`), `DELETE /api/properties/{id}/calendar/blocks/{blockId}`.
 
@@ -114,6 +244,18 @@ Conversation replies: `GET /api/enquiries/{id}/messages`, `POST /api/enquiries/{
 
 Agreements: `GET /api/agreements`, `GET /api/agreements/{id}`, `POST /api/agreements` (OWNER), `POST /api/agreements/{id}/send` (OWNER), `/accept`, `/decline`, `/terminate`, `/mandate`, `/mandate/revoke`, `/commission/settle` (OWNER)
 
+`GET /api/agreements/{id}/draft.pdf` downloads the review-only terms summary for an agreement's owner or tenant. It does not create an executed document or activate the tenancy.
+
+Executed documents: `POST /api/agreements/{id}/executed-document` (owner, multipart `file`, PDF up to 8 MB); `GET /api/agreements/{id}/executed-document` (metadata); `GET /api/agreements/{id}/executed-document/file` (participants only); `POST /api/agreements/{id}/executed-document/confirm` with `documentId` and `sha256`. Both confirmations of the latest version are required; a conflicting calendar causes activation and the final confirmation to roll back.
+
+Direct stays: `POST /api/agreements/requests` (tenant), `POST /api/agreements/{id}/approve` and `/owner-decline` (listing owner). A request includes the dates, term type, explicit acceptance and the expected rent, deposit and owner conditions; the server rejects changed terms rather than silently accepting a different offer. Owner approval checks date conflicts again. Long-term requests must include an end date no later than 11 months after the start. These click-to-accept flows do not provide a legally verified signature or government registration.
+
+Renewals (11-month fixed terms only): `GET /api/agreements/renewals`, `GET /api/agreements/renewals/agreement/{agreementId}`, `POST /api/agreements/renewals/request` (`agreementId`, optional `note`), `POST /api/agreements/renewals/{id}/approve`, `/decline` and `/cancel`. Requests open within 90 days of expiry; the counterparty decides, and approval creates a fresh pending agreement for the next 11 months after another availability check. The original agreement remains active until the new one completes the executed-document confirmation flow.
+
+Short stays: `GET /api/short-stays/quote`, `POST /api/short-stays/holds`, `DELETE /api/short-stays/holds/{id}`, `POST /api/short-stays/simulated/holds/{id}/confirm`, `POST /api/short-stays/simulated/bookings/{id}/cancel`, `GET /api/short-stays/simulated/bookings`.
+
+Razorpay test short stays: `POST /api/sandbox/razorpay/short-stays/orders` (`holdId`), `POST /api/sandbox/razorpay/short-stays/verify` (`holdId`, `orderId`, `paymentId`, `signature`), `GET /api/sandbox/razorpay/short-stays/bookings`. Test keys and a non-production profile are required; the endpoints return 503 otherwise.
+
 Rent: `GET /api/invoices`, `POST /api/invoices/{id}/pay`, `POST /api/invoices/{id}/record-payment`
 
 Utilities: `GET /api/bills`, `POST /api/bills` (OWNER), `POST /api/bills/{id}/pay`, `POST /api/bills/{id}/record-payment`, `POST /api/bills/{id}/void` (OWNER)
@@ -126,20 +268,38 @@ Premium & dashboards: `GET /api/subscription`, `POST /api/subscription/subscribe
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `COMMISSION_FREE_PERCENT` | `5` | commission on a signed agreement, free plan |
-| `COMMISSION_PREMIUM_PERCENT` | `2` | commission for Premium owners |
+| `COMMISSION_FREE_PERCENT` | `5` | long-term signing commission, free plan |
+| `COMMISSION_PREMIUM_PERCENT` | `2` | long-term signing commission for Premium owners |
+| `STAY_COMMISSION_FREE_PERCENT` | `10` | short-stay commission retained from owner payout, free plan |
+| `STAY_COMMISSION_PREMIUM_PERCENT` | `7` | short-stay commission for Premium owners |
 | `PREMIUM_PRICE` | `499` | monthly Premium price (INR) |
 | `PREMIUM_DAYS` | `30` | Premium period length |
+| `ESIGN_PROVIDER` | `sandbox` | eSign adapter. Only `sandbox` is bundled; it is not legally binding. |
+| `ESIGN_OTP_TTL_MINUTES` | `10` | sandbox OTP lifetime |
+| `ESIGN_MAX_OTP_ATTEMPTS` | `5` | wrong OTP attempts before the request fails |
+| `ESIGN_SANDBOX_STAMP_DUTY` | `200` | demo e-stamp duty recorded, not purchased or remitted |
+| `ESIGN_STAMP_STATE` | `Kerala` | state label on the demo e-stamp |
+| `ESIGN_CONSENT_VERSION` | `ESIGN-CONSENT-2026-11` | consent text version stored with each signature |
 | `JWT_SECRET` | dev-only value | change before deploying |
 | `UPLOAD_DIR` | `uploads` | directory for uploaded property photos (served at `/api/uploads/files/**`) |
 | `DEMO_DATA` | `false` | seed the demo accounts, listings and rental history on startup |
 | `RAZORPAY_KEY_ID` | empty | Razorpay **test** key ID (`rzp_test_...`) |
 | `RAZORPAY_KEY_SECRET` | empty | corresponding test key secret; backend only |
+| `APP_RAZORPAY_TEST_API_URL` | Razorpay API | test-only override, restricted to a loopback stub in the `test` profile |
+| `APP_AGREEMENT_BUCKET` | empty | private S3-compatible bucket for executed agreements; upload disabled when unset |
+| `APP_AGREEMENT_REGION` | `ap-south-1` | S3 bucket region |
+| `APP_AGREEMENT_S3_ENDPOINT` | empty | optional S3-compatible endpoint; use HTTPS outside local testing |
 
 ## Important limitations
 
-- **No real money moves.** Card/UPI "pay now", auto-debit and commission/subscription settlement are mock ledger entries. A production build must integrate an RBI-compliant payment aggregator (e.g. Razorpay) with webhook signature verification, eNACH/UPI AutoPay mandate APIs, reconciliation, refunds and settlement reporting.
-- **Agreements are click-to-accept, not legally binding e-signatures.** Integrate Aadhaar eSign / a compliant e-sign provider and generate versioned PDFs before claiming legal enforceability.
-- Commission is charged once per signed agreement at the rate in force when the tenant accepts. Renewals, GST/TDS and invoice compliance are not implemented.
+The `prod` profile refuses the known development JWT secret, secrets shorter than 32 bytes, and enabled demo data. Supply a randomly generated secret through a secret manager; this guard alone does not make a deployment secure.
+
+- **Internal payments are mock; provider payments are gated.** Card/UPI "pay now", auto-debit, commission and subscriptions are mock ledger entries. The provider-backed checkout supports Razorpay test keys in lower environments and live keys only in `prod`, with signed webhooks, refunds, reconciliation and manual owner settlement. A real-money launch still requires merchant/marketplace approval, mandate APIs and independent security/financial review.
+- **Provider payments are implemented but not live-validated.** A capture after the hold expires becomes `LATE_CAPTURE` and needs operator refund/reconciliation; an unknown provider outcome locks retries until reconciled. The refund policy, webhook signatures and dupe protection are implemented and tested against a loopback stub only — no live merchant account has been used.
+- Mock payment writes now use durable idempotency keys, so concurrent bill/commission/subscription settlements create one ledger row. Provider checkout uses its own intent idempotency key and webhook event dedupe. Retries after an ambiguous provider outcome still require operator reconciliation.
+- **Agreements are click-to-accept, and the bundled eSign is a sandbox.** The owner can upload an externally signed PDF and both parties confirm that exact version, or both parties can use the sandbox eSign panel. The sandbox is **not** an Aadhaar eSign, contains a **demo** e-stamp and is **not legally binding**. Do not describe the demo as legally stamped or digitally signed. The production path (licence with an eSign ASP, Kerala e-stamping before execution, provider audit trail, registration boundary for 11-month terms and legal review) is documented in [docs/ROADMAP.md](docs/ROADMAP.md#production-esign-and-estamp).
+- Commission is charged once per signed agreement at the rate in force when the tenant accepts. Short-stay commission is retained from the owner payout at booking time; actual owner payouts are not transferred. Renewals, GST/TDS and invoice compliance are not implemented.
 - Uploaded property photos are stored on the local filesystem and served without authentication. For production, use object storage (S3 or similar) with image resizing, malware scanning and access controls. Avoid storing real identity documents until privacy, security and regulatory review.
+- Executed PDF uploads are private and encrypted at rest when supported by the configured S3 provider, but are not malware-scanned. Bucket policy, TLS, least-privilege credentials, lifecycle/retention, monitoring and backup/restore must be independently configured and reviewed before storing real documents. An object upload can succeed while its database transaction fails, leaving an orphan requiring controlled cleanup. Replaced versions remain in the bucket for retention review. The local demo seeder uses synthetic data and bypasses the document gate solely to create historical demo records; it cannot run with the `prod` profile.
+- **Long-term tenancies are advertising-only in the pilot.** Enquiries are the supported path. The agreement, eSign, renewal and invoicing code is retained for a later release but writes under `/api/agreements/**` are disabled in the `prod` profile; legal counsel, Kerala stamp duty/e-stamping and a licensed signing provider are still required.
 - `ADMIN` moderation, reminders/notifications, deposit escrow and move-in/out inspections are not implemented. See `docs/ROADMAP.md`.

@@ -1,0 +1,63 @@
+<main class="home-page">
+  <section class="home-hero">
+    <div class="home-hero-inner">
+      <div class="home-hero-copy">
+        <span class="home-pill"><span aria-hidden="true">✳</span> Kerala-first rentals</span>
+        <h1>Find a place that feels like <em>yours.</em></h1>
+        <p class="home-lead">Find your next home, discover a short stay, or explore properties across Kerala.</p>
+
+        <form class="home-search" (ngSubmit)="load()">
+          <label class="home-search-field"><span>Where</span><input name="city" [(ngModel)]="city" placeholder="City, e.g. Kochi" aria-label="City"></label>
+          <label class="home-search-field"><span>Looking for</span><select name="category" [(ngModel)]="category" aria-label="Rent or buy"><option value="">Rent or buy</option><option value="RENT">For rent</option><option value="SALE">For sale</option></select></label>
+          <label class="home-search-field"><span>Property type</span><select name="type" [(ngModel)]="type" aria-label="Property type"><option value="">Any property</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="ROOM">Room</option><option value="PLOT">Plot</option></select></label>
+          <label class="home-search-field"><span>Stay length</span><select name="stayType" [(ngModel)]="stayType" (ngModelChange)="changeStayType()" aria-label="Stay type"><option value="">Any stay</option><option value="SHORT_TERM">Short term</option><option value="LONG_TERM">Long term</option></select></label>
+          <label *ngIf="stayType!=='LONG_TERM'" class="home-search-field"><span>From</span><input name="startDate" type="date" [(ngModel)]="startDate" (ngModelChange)="dateError=''" aria-label="Available from" aria-describedby="search-date-help"></label>
+          <label *ngIf="stayType!=='LONG_TERM'" class="home-search-field"><span>Through</span><input name="endDate" type="date" [(ngModel)]="endDate" (ngModelChange)="dateError=''" aria-label="Available through" aria-describedby="search-date-help"></label>
+          <button class="home-search-button" type="submit" aria-label="Search properties"><span aria-hidden="true">⌕</span><span>Search</span></button>
+        </form>
+        <p *ngIf="dateError" class="error home-date-error" role="alert">{{dateError}}</p>
+        <p id="search-date-help" class="home-search-note">{{stayType==='LONG_TERM'?'Long-stay search shows the next open start date; no dates are required.':'Choose both dates to filter by availability, or leave both empty to see all dates.'}}</p>
+      </div>
+      <div class="home-hero-image" role="img" aria-label="A bright and welcoming home interior">
+        <div class="home-image-caption"><span class="home-caption-dot"></span><span>Make yourself at home</span><strong>A little more room to live.</strong><small>Find a place that fits your plans.</small></div>
+        <a class="home-image-arrow" href="#homes" aria-label="Explore properties">↗</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="homes" class="home-listings">
+    <div class="home-section-inner">
+      <div class="home-section-heading"><div><p class="home-eyebrow">Find your next place</p><h2>Homes worth moving for.</h2><p>{{loading ? 'Finding homes…' : items.length + ' ' + (items.length === 1 ? 'listing' : 'listings') + ' on this page'}}</p></div><a href="#home-search-note" class="home-text-link" (click)="$event.preventDefault(); load()">Refresh listings <span>↗</span></a></div>
+      <p *ngIf="error" class="error" role="alert">{{error}}</p>
+      <div class="skeleton-grid" *ngIf="loading" aria-hidden="true">
+        <div class="skeleton-card" *ngFor="let n of [1,2,3,4,5,6]"><div class="skeleton-image"></div><div class="skeleton-line tall"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
+      </div>
+      <div class="home-grid" *ngIf="!loading">
+        <a class="home-card" *ngFor="let p of items" [routerLink]="['/property',p.id]" [queryParams]="{startDate:appliedStartDate || null,endDate:appliedEndDate || null,stayType:appliedStayType || null}">
+          <div class="home-card-image" [style.backgroundImage]="p.imageUrl?'url('+p.imageUrl+')':''"><span class="home-card-badge">{{p.category==='RENT'?'For rent':'For sale'}}</span><span *ngIf="p.premiumOwner" class="home-premium-badge">★ Premium host</span><span *ngIf="!p.imageUrl" class="home-no-photo">Property photo coming soon</span></div>
+          <div class="home-card-content"><div class="home-card-heading"><div><h3>{{p.title}}</h3><p>{{p.locality ? p.locality+', ':''}}{{p.city}}</p></div><strong *ngIf="stayType!=='LONG_TERM' && p.nightlyRate && (p.stayType==='SHORT_TERM'||p.stayType==='BOTH'); else standardPrice">₹{{p.nightlyRate | number:'1.0-0'}}<small> / night</small></strong><ng-template #standardPrice><strong>₹{{p.price | number:'1.0-0'}}<small>{{p.category==='RENT'?' / mo':''}}</small></strong></ng-template></div><div class="home-card-meta"><span>{{p.propertyType}}</span><span>{{p.areaSqft ? (p.areaSqft | number)+' sq ft' : 'Area not specified'}}</span><span aria-hidden="true">↗</span></div><p *ngIf="stayType==='LONG_TERM' && p.nextAvailableDate" class="home-booking-hint">Next open start: {{p.nextAvailableDate | date:'mediumDate'}} · subject to confirmation</p><p *ngIf="stayType!=='LONG_TERM' && p.category==='RENT' && (p.stayType==='SHORT_TERM'||p.stayType==='BOTH')" class="home-booking-hint">{{p.nightlyRate ? 'View short-stay options →' : 'Nightly price not yet set'}}</p></div>
+        </a>
+      </div>
+      <div *ngIf="!items.length&&!error" class="home-empty-state"><span class="empty-icon" aria-hidden="true">⌕</span><strong>No homes matched this search.</strong><p>{{stayType==='LONG_TERM'?'Try a different city or clear the long-stay filter.':'Try another city, stay type or date range.'}}</p></div>
+      <div class="home-pagination" *ngIf="items.length || page"><button *ngIf="page>0" class="secondary" (click)="load(page-1)">← Previous</button><span>Page {{page+1}}</span><button *ngIf="hasMore" class="secondary" (click)="load(page+1)">Next →</button></div>
+      <p id="home-search-note" class="home-disclaimer">{{stayType==='LONG_TERM'?'The next open start is indicative, not a reservation or a guarantee of availability for an entire tenancy. Confirm dates and terms with the owner.':'Date search checks owner availability, confirmed agreements, calendar blocks and unexpired holds. Dates are inclusive; confirm terms with the owner before booking.'}} Listings and photos are illustrative sample data for this demo.</p>
+    </div>
+  </section>
+
+  <section id="plots" class="home-plots">
+    <div class="home-plots-inner">
+      <div class="home-section-heading"><div><p class="home-eyebrow">Land & plots</p><h2>Land plots, listed by owners.</h2><p>Browse plots advertised for sale or lease across Kerala. Enquire directly with the owner.</p></div><button class="home-text-link" type="button" (click)="browsePlots()">See all plot ads <span>↗</span></button></div>
+      <div class="plot-grid" *ngIf="!plotsLoading">
+        <a class="plot-card" *ngFor="let p of plots" [routerLink]="['/property',p.id]">
+          <div class="plot-card-image" [style.backgroundImage]="p.imageUrl?'url('+p.imageUrl+')':''"><span class="plot-card-badge">{{p.category==='RENT'?'For lease':'For sale'}}</span><span *ngIf="!p.imageUrl" class="home-no-photo">Plot photo coming soon</span></div>
+          <div class="plot-card-body"><h3>{{p.title}}</h3><p class="plot-card-location">📍 {{p.locality ? p.locality+', ':''}}{{p.city}}, {{p.state}}</p><div class="plot-card-meta"><span>{{p.areaSqft ? (p.areaSqft | number)+' sq ft' : 'Area not specified'}}</span><strong>₹{{p.price | number:'1.0-0'}}<small *ngIf="p.category==='RENT'"> / mo</small></strong></div><p class="plot-card-hint">Advertised only · enquire for title, approvals and price <span aria-hidden="true">↗</span></p></div>
+        </a>
+      </div>
+      <p *ngIf="!plotsLoading && !plots.length" class="home-empty">No plot ads are live right now. Owners can list one from their dashboard.</p>
+      <p class="plot-disclaimer">Plots are advertising-only. RentMove does not verify ownership, title, land-use approvals, boundaries or price, and no booking or payment is taken on a plot. Discuss and transact directly with the owner after independent due diligence.</p>
+    </div>
+  </section>
+
+  <section id="how-it-works" class="home-story"><div class="home-story-inner"><div class="home-story-image" role="img" aria-label="A comfortable home interior"></div><div class="home-story-copy"><p class="home-eyebrow">A simpler way to rent</p><h2>Less searching.<br>More settling in.</h2><div class="home-feature"><span>⌂</span><div><h3>Explore at your own pace</h3><p>Browse rental homes, short stays and property listings across Kerala.</p></div></div><div class="home-feature"><span>✳</span><div><h3>Get to know the details</h3><p>Review the owner’s listed terms and send an enquiry when a place feels right.</p></div></div><div class="home-feature"><span>▦</span><div><h3>Keep things in one place</h3><p>Manage agreements, rent invoices and utility records in your account.</p></div></div></div></div></section>
+  <section id="owners" class="home-owner"><div class="home-owner-inner"><span class="home-owner-icon">⌂</span><p class="home-eyebrow">For property owners</p><h2>Have a place people<br>would love?</h2><p>Share your property and keep your rental details together, without the usual runaround.</p><a class="home-owner-button" [routerLink]="owner ? '/new' : '/login'">List your property <span>↗</span></a></div></section>
+</main>

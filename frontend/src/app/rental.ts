@@ -3,18 +3,40 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { getRole } from './session';
 
 declare const Razorpay: any;
 const api = '/api';
-const role = () => localStorage.getItem('rentmove_role') || '';
+const role = () => getRole();
 const message = (e: any, fallback: string) => e?.error?.detail || e?.error?.message || e?.error?.title || fallback;
+const elevenMonthEnd = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const target = m - 1 + 11;
+  const year = y + Math.floor(target / 12); const month = target % 12;
+  const last = new Date(year, month + 1, 0).getDate();
+  const end = new Date(year, month, Math.min(d, last)); end.setDate(end.getDate() - 1);
+  return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+};
 
 export interface Agreement {
   id: number; propertyId: number; propertyTitle: string; city: string; ownerName: string; ownerEmail: string;
   tenantName: string; tenantEmail: string; status: string; termType: string; rentAmount: number; depositAmount: number;
   billingDay: number; startDate: string; endDate?: string; commissionPercent: number; commissionAmount: number;
   commissionStatus: string; autoDebitEnabled: boolean; mandateMethod?: string; mandateReference?: string; notes?: string;
-  createdAt: string; signedAt?: string; terminatedAt?: string;
+  ownerTermsSnapshot?:string; tenantRequests?:string; tenantTermsAcceptedAt?:string;
+  createdAt: string; signedAt?: string; terminatedAt?: string; signatureMode?:string; verificationCode?:string;
+}
+export interface EsignSigner {role:string;name:string;aadhaarLast4:string;status:string;signedAt?:string;otpExpiresAt?:string;canSign:boolean}
+export interface EsignStatus {
+  mode:string;provider:string;providerLabel:string;sandbox:boolean;legallyBinding:boolean;notice:string;
+  canSign:boolean;signerRole:string;bothSigned:boolean;signers:EsignSigner[];
+  estamp?:{certificateNumber:string;state:string;dutyAmount:number;issuedAt:string;status:string;mode:string};
+  verificationCode?:string;document?:{id:number;sha256:string;uploadedAt:string;ownerConfirmedAt?:string;tenantConfirmedAt?:string};
+}
+export interface Renewal {
+  id: number; agreementId: number; propertyId: number; propertyTitle: string; tenantName: string; ownerName: string;
+  requestedBy: string; requestedByName: string; status: string; note?: string; proposedStart: string; proposedEnd: string;
+  newAgreementId?: number; createdAt: string; decidedAt?: string; decidedByName?: string;
 }
 export interface Invoice {
   id: number; invoiceNumber: string; agreementId: number; propertyId: number; propertyTitle: string; tenantName: string;
@@ -34,6 +56,7 @@ export interface Payment {
 export interface Plan {
   plan: string; status: string; premium: boolean; price: number; startedAt?: string; expiresAt?: string;
   freeCommissionPercent: number; premiumCommissionPercent: number; premiumPricePerMonth: number; premiumDays: number;
+  stayFreeCommissionPercent: number; stayPremiumCommissionPercent: number;
 }
 interface PropertyOption { id: number; title: string; city: string; category: string; status: string; }
 interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;propertyStatus:string;senderEmail:string}
@@ -42,24 +65,62 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
 <main class="wrap">
  <div class="section-head"><div><p class="eyebrow">YOUR TENANCIES</p><h1>Agreements</h1><p class="muted">{{owner?'Create and manage tenancy agreements.':'Review invitations, terms and active agreements.'}}</p></div><a *ngIf="owner" class="btn" routerLink="/dashboard">Dashboard</a></div>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
+ <p class="muted">Long-term agreements are 11-month fixed terms. Renewal is by request and mutual approval only; each new term needs a fresh agreement and applicable stamp duty. Nothing renews automatically. <strong>Sandbox only:</strong> online Aadhaar-style signing and e-stamping are demonstrations — not legally binding. A licensed eSign ASP and a real e-stamp purchase are required before use with real parties.</p>
 
- <section class="panel pad" *ngIf="owner">
-  <h2>New agreement</h2>
-  <p class="muted">Send a contract to a registered tenant. Rent invoices start once the tenant accepts; our commission is then charged to you once.</p>
-  <p class="notice" *ngIf="fromEnquiry">Preparing an agreement from an enquiry. Review the property, tenant and terms before creating the draft. The tenant must still accept it.</p>
-  <div class="form-grid">
-   <div><label>Property</label><select [(ngModel)]="form.propertyId"><option [ngValue]="null">Select rental property</option><option *ngFor="let p of properties" [ngValue]="p.id">{{p.title}} · {{p.city}}</option></select></div>
-   <div><label>Tenant email</label><input [(ngModel)]="form.tenantEmail" placeholder="tenant@example.com"></div>
-   <div><label>Monthly rent (₹)</label><input type="number" min="1" [(ngModel)]="form.rentAmount"></div>
-   <div><label>Security deposit (₹)</label><input type="number" min="0" [(ngModel)]="form.depositAmount"></div>
-   <div><label>Term</label><select [(ngModel)]="form.termType"><option value="LONG_TERM">Long term</option><option value="SHORT_TERM">Short term</option></select></div>
-   <div><label>Billing day</label><input type="number" min="1" max="28" [(ngModel)]="form.billingDay"></div>
-   <div><label>Start date</label><input type="date" [(ngModel)]="form.startDate"></div>
-   <div><label>End date (inclusive; optional)</label><input type="date" [(ngModel)]="form.endDate"></div>
+ <section class="panel pad agreement-create" *ngIf="owner">
+  <div class="section-head">
+   <div>
+    <h2>New agreement</h2>
+    <p class="muted">Long-term tenancy only. The tenant must already have a RentMove account.</p>
+   </div>
+   <span class="chip ACTIVE">11-month fixed term</span>
   </div>
-  <label class="field-label">Notes</label>
-  <textarea [(ngModel)]="form.notes" placeholder="Deposit terms, notice period, house rules..."></textarea>
-  <button style="margin-top:12px" (click)="create()">Create draft agreement</button>
+  <p class="notice" *ngIf="fromEnquiry">Prepared from an enquiry. Check the property, tenant and terms before creating the draft — the tenant still has to accept it.</p>
+  <div class="form-grid agreement-form">
+   <div>
+    <label for="agreementProperty">Property</label>
+    <select id="agreementProperty" [(ngModel)]="form.propertyId">
+     <option [ngValue]="null">Select an active rental</option>
+     <option *ngFor="let p of properties" [ngValue]="p.id">{{p.title}}</option>
+    </select>
+    <small class="field-hint" *ngIf="!properties.length">No active rental listings. Publish or reopen one first.</small>
+   </div>
+   <div>
+    <label for="agreementTenant">Tenant email</label>
+    <input id="agreementTenant" [(ngModel)]="form.tenantEmail" placeholder="tenant@example.com" autocomplete="off">
+   </div>
+   <div>
+    <label for="agreementRent">Monthly rent (₹)</label>
+    <input id="agreementRent" type="number" min="1" [(ngModel)]="form.rentAmount" placeholder="25000">
+   </div>
+   <div>
+    <label for="agreementDeposit">Security deposit (₹)</label>
+    <input id="agreementDeposit" type="number" min="0" [(ngModel)]="form.depositAmount" placeholder="Optional">
+   </div>
+   <div>
+    <label for="agreementStart">Start date</label>
+    <input id="agreementStart" type="date" [(ngModel)]="form.startDate" (ngModelChange)="onStartChange()">
+   </div>
+   <div>
+    <label for="agreementEnd">End date</label>
+    <input id="agreementEnd" type="date" [min]="form.startDate" [max]="form.startDate?elevenMonthEnd(form.startDate):''" [(ngModel)]="form.endDate" (ngModelChange)="endAuto=false">
+    <small class="field-hint" *ngIf="form.startDate">Latest allowed: {{elevenMonthEnd(form.startDate)}}</small>
+   </div>
+   <div>
+    <label for="agreementBillingDay">Billing day</label>
+    <input id="agreementBillingDay" type="number" min="1" max="28" [(ngModel)]="form.billingDay">
+    <small class="field-hint">Charged on this day each month.</small>
+   </div>
+  </div>
+  <details class="agreement-notes">
+   <summary>Add notes for the tenant (optional)</summary>
+   <textarea [(ngModel)]="form.notes" placeholder="Deposit terms, notice period, house rules…"></textarea>
+  </details>
+  <div class="agreement-create-actions">
+   <p class="muted">Rent invoices start when the tenant accepts. Platform commission is charged to you once at that point.
+    <span *ngIf="form.startDate">Term: {{form.startDate|date:'mediumDate'}} → {{form.endDate ? (form.endDate|date:'mediumDate') : 'choose an end date'}}</span></p>
+   <button (click)="create()" [disabled]="!canCreate">Create draft</button>
+  </div>
  </section>
 
  <div class="toolbar" *ngIf="!owner && agreements.length" style="margin:18px 0">
@@ -67,44 +128,171 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
   <select [(ngModel)]="mandateMethod" style="max-width:220px"><option value="UPI_AUTOPAY">UPI AutoPay</option><option value="ENACH">eNACH bank mandate</option><option value="CARD_MANDATE">Card mandate</option></select>
  </div>
 
- <p *ngIf="!agreements.length" class="muted">No agreements yet.</p>
- <div class="panel" style="overflow:auto" *ngIf="agreements.length">
-  <table class="data">
-   <thead><tr><th>Property</th><th>{{owner?'Tenant':'Owner'}}</th><th>Rent & term</th><th>Status</th><th *ngIf="owner">Commission</th><th>Actions</th></tr></thead>
-   <tbody>
-    <tr *ngFor="let a of agreements">
-     <td><strong>{{a.propertyTitle}}</strong><br><small>{{a.city}}</small><br><small>{{a.startDate}} → {{a.endDate || 'open'}}</small></td>
-     <td>{{owner?a.tenantName:a.ownerName}}<br><small>{{owner?a.tenantEmail:a.ownerEmail}}</small></td>
-     <td><strong>₹{{a.rentAmount|number:'1.0-0'}}</strong>/mo<br><small>{{a.termType==='SHORT_TERM'?'Short term':'Long term'}} · deposit ₹{{a.depositAmount|number:'1.0-0'}}</small></td>
-     <td><span class="chip" [ngClass]="a.status">{{a.status.replace('_',' ')}}</span><br><small *ngIf="a.autoDebitEnabled">Auto-debit: {{a.mandateMethod}}</small></td>
-     <td *ngIf="owner">₹{{a.commissionAmount|number:'1.0-0'}}<br><small>{{a.commissionPercent}}% · {{a.commissionStatus}}</small></td>
-     <td><div class="actions">
-       <ng-container *ngIf="owner">
-        <a class="btn secondary" [routerLink]="['/calendar',a.propertyId]">Calendar / hold</a>
-       <button *ngIf="a.status==='DRAFT'" (click)="send(a)">Send to tenant</button>
-       <button *ngIf="a.status==='ACTIVE' && a.commissionStatus==='PENDING'" class="secondary" (click)="settle(a)">Settle commission</button>
-       <button *ngIf="a.status==='DRAFT'||a.status==='PENDING_TENANT'||a.status==='ACTIVE'" class="danger" (click)="terminate(a)">Close</button>
-      </ng-container>
-      <ng-container *ngIf="!owner">
-       <button *ngIf="a.status==='PENDING_TENANT'" (click)="accept(a)">Accept agreement</button>
-       <button *ngIf="a.status==='PENDING_TENANT'" class="secondary" (click)="decline(a)">Decline</button>
-       <button *ngIf="a.status==='ACTIVE' && !a.autoDebitEnabled" (click)="enableMandate(a)">Enable auto-debit</button>
-       <button *ngIf="a.status==='ACTIVE' && a.autoDebitEnabled" class="secondary" (click)="revokeMandate(a)">Revoke auto-debit</button>
-       <button *ngIf="a.status==='ACTIVE'" class="danger" (click)="terminate(a)">End tenancy</button>
-      </ng-container>
+  <div class="agreement-stats" *ngIf="agreements.length">
+   <div class="agreement-stat"><span>Active</span><strong>{{statusCount('ACTIVE')}}</strong></div>
+   <div class="agreement-stat"><span>Awaiting action</span><strong>{{pendingCount}}</strong></div>
+   <div class="agreement-stat"><span>Closed</span><strong>{{closedCount}}</strong></div>
+   <div class="agreement-stat"><span>Total agreements</span><strong>{{agreements.length}}</strong></div>
+  </div>
+  <div class="agreement-tabs" *ngIf="agreements.length" role="tablist" aria-label="Filter agreements">
+   <button type="button" *ngFor="let t of agreementTabs" [class.active]="filter===t.key" [attr.aria-selected]="filter===t.key" (click)="filter=t.key">{{t.label}}</button>
+  </div>
+
+  <div class="home-empty-state" *ngIf="!filteredAgreements.length">
+   <span class="empty-icon" aria-hidden="true">▤</span>
+   <strong>{{agreements.length?'No agreements in this view.':'No agreements yet.'}}</strong>
+   <p>{{agreements.length?'Choose another filter above.':(owner?'Create a draft agreement above, or prepare one from a tenant enquiry.':'When a property owner sends you an agreement or you request a stay, it will appear here.')}}</p>
+  </div>
+
+  <div class="agreement-list" *ngIf="filteredAgreements.length">
+   <article class="agreement-card" *ngFor="let a of filteredAgreements">
+    <header class="agreement-card-top">
+     <div class="agreement-card-main">
+      <p class="agreement-kicker">{{a.termType==='SHORT_TERM'?'SHORT TERM':'LONG TERM'}} · AGREEMENT #{{a.id}}</p>
+      <h2>{{a.propertyTitle}}</h2>
+      <p class="muted">{{a.city}} · {{a.startDate}} → {{a.endDate || 'open'}}</p>
      </div>
-     <small *ngIf="a.mandateReference">Mandate {{a.mandateReference}}</small>
-     </td>
-    </tr>
-   </tbody>
-  </table>
- </div>
- <p class="muted" *ngIf="owner">The tenant must already have a RentMove account. Registering takes a minute and keeps both sides accountable.</p>
+     <div class="agreement-card-side">
+      <span class="chip" [ngClass]="a.status">{{a.status.replace('_',' ')}}</span>
+      <strong>₹{{a.rentAmount|number:'1.0-0'}}<small> / month</small></strong>
+      <small>Deposit ₹{{a.depositAmount|number:'1.0-0'}}</small>
+     </div>
+    </header>
+
+    <div class="agreement-card-body">
+     <div class="agreement-party">
+      <span class="party-avatar" aria-hidden="true">{{(owner?a.tenantName:a.ownerName)||'?'|slice:0:1}}</span>
+      <div><small>{{owner?'Tenant':'Owner'}}</small><strong>{{owner?a.tenantName:a.ownerName}}</strong><small>{{owner?a.tenantEmail:a.ownerEmail}}</small></div>
+     </div>
+     <div class="agreement-party" *ngIf="owner">
+      <span class="party-avatar muted-avatar" aria-hidden="true">₹</span>
+      <div><small>Commission</small><strong>₹{{a.commissionAmount|number:'1.0-0'}}</strong><small>{{a.commissionPercent}}% · {{a.commissionStatus}}</small></div>
+     </div>
+     <div class="agreement-party" *ngIf="a.autoDebitEnabled">
+      <span class="party-avatar muted-avatar" aria-hidden="true">↻</span>
+      <div><small>Auto-debit</small><strong>{{a.mandateMethod||'Enabled'}}</strong><small *ngIf="a.mandateReference">{{a.mandateReference}}</small></div>
+     </div>
+    </div>
+
+    <div class="agreement-section" *ngIf="a.tenantTermsAcceptedAt">
+     <p class="section-label">REQUESTED TERMS</p>
+     <p><small><strong>Owner's listed conditions:</strong> {{a.ownerTermsSnapshot || 'No additional conditions listed.'}}</small></p>
+     <p><small><strong>Tenant questions / requested changes:</strong> {{a.tenantRequests || 'None'}}</small></p>
+     <p class="muted"><small>Requests for changes are not included in the agreed terms.</small></p>
+    </div>
+
+    <div class="agreement-actions">
+     <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadDraft(a)">Download review draft</button>
+     <ng-container *ngIf="owner">
+      <a class="btn secondary" [routerLink]="['/calendar',a.propertyId]">Calendar / hold</a>
+      <button *ngIf="a.status==='PENDING_OWNER' && a.termType!=='LONG_TERM'" (click)="approve(a)">Approve listed terms</button>
+      <button *ngIf="a.status==='PENDING_OWNER'" class="secondary" (click)="declineRequest(a)">Decline request</button>
+      <button *ngIf="a.status==='DRAFT'" (click)="send(a)">Send to tenant</button>
+      <button *ngIf="a.status==='ACTIVE' && a.commissionStatus==='PENDING'" class="secondary" (click)="settle(a)">Settle commission</button>
+      <button *ngIf="a.status==='DRAFT'||a.status==='PENDING_TENANT'||a.status==='ACTIVE'" class="danger" (click)="terminate(a)">Close</button>
+     </ng-container>
+     <ng-container *ngIf="!owner">
+      <button *ngIf="a.status==='PENDING_OWNER'" class="secondary" (click)="terminate(a)">Withdraw request</button>
+      <button *ngIf="a.status==='PENDING_TENANT' && a.termType!=='LONG_TERM'" (click)="accept(a)">Accept agreement</button>
+      <button *ngIf="a.status==='PENDING_TENANT'" class="secondary" (click)="decline(a)">Decline</button>
+      <button *ngIf="a.status==='ACTIVE' && !a.autoDebitEnabled" (click)="enableMandate(a)">Enable auto-debit</button>
+      <button *ngIf="a.status==='ACTIVE' && a.autoDebitEnabled" class="secondary" (click)="revokeMandate(a)">Revoke auto-debit</button>
+      <button *ngIf="a.status==='ACTIVE'" class="danger" (click)="terminate(a)">End tenancy</button>
+     </ng-container>
+    </div>
+
+    <div class="agreement-section esign" *ngIf="a.termType==='LONG_TERM' && (a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')">
+     <p class="section-label">ONLINE SIGNING · AADHAAR-STYLE eSIGN + e-STAMP</p>
+     <ng-container *ngIf="esign[a.id] as e; else esignLoading">
+      <p class="esign-mode"><span class="chip PENDING">SANDBOX · NOT LEGALLY BINDING</span> {{e.notice}}</p>
+      <div class="esign-signers">
+       <div class="esign-signer" *ngFor="let s of e.signers" [class.signed]="s.status==='SIGNED'">
+        <span class="esign-dot" aria-hidden="true">{{s.status==='SIGNED'?'✓':'○'}}</span>
+        <div><strong>{{s.role==='OWNER'?'Owner':'Tenant'}} · {{s.name}}</strong>
+         <small *ngIf="s.status==='SIGNED'">Signed {{s.signedAt|date:'medium'}} · Aadhaar ****{{s.aadhaarLast4}}</small>
+         <small *ngIf="s.status!=='SIGNED'">Not signed yet<ng-container *ngIf="s.otpExpiresAt"> · OTP expires {{s.otpExpiresAt|date:'shortTime'}}</ng-container></small>
+        </div>
+       </div>
+       <div class="esign-signer" *ngIf="!e.signers.length"><span class="esign-dot" aria-hidden="true">○</span><div><strong>No signatures yet</strong><small>Both parties sign this sandbox record.</small></div></div>
+      </div>
+      <div class="esign-estamp" *ngIf="e.estamp">
+       <strong>e-Stamp · {{e.estamp.status}}</strong>
+       <small>{{e.estamp.certificateNumber}} · {{e.estamp.state}} · ₹{{e.estamp.dutyAmount|number:'1.0-2'}} recorded {{e.estamp.issuedAt|date:'mediumDate'}}</small>
+      </div>
+      <div class="esign-form" *ngIf="e.canSign && esignForms[a.id] as f">
+       <label [attr.for]="'aadhaar-'+a.id">Aadhaar last 4 digits</label>
+       <input [id]="'aadhaar-'+a.id" inputmode="numeric" maxlength="4" [(ngModel)]="f.aadhaarLast4" placeholder="1234" autocomplete="off">
+       <label class="terms-check"><input type="checkbox" [(ngModel)]="f.consent"> I consent to sign electronically and to my name, email, Aadhaar last four digits, time and IP being recorded in the audit trail.</label>
+       <label class="terms-check"><input type="checkbox" [(ngModel)]="f.acceptSandbox"> I understand this is a sandbox demonstration, not an Aadhaar eSign, and not legally binding.</label>
+       <button type="button" [disabled]="esignBusy[a.id]" (click)="startEsign(a)">{{esignBusy[a.id]?'Sending OTP…':'Send sandbox OTP'}}</button>
+      </div>
+      <div class="esign-otp" *ngIf="esignOtps[a.id] as o">
+       <p class="notice">Sandbox OTP: <strong>{{o.shown}}</strong> — shown on screen because no SMS gateway or Aadhaar provider is connected.</p>
+       <div class="esign-otp-row"><input inputmode="numeric" maxlength="6" [(ngModel)]="o.otp" aria-label="Six digit OTP" placeholder="6-digit OTP" autocomplete="one-time-code"><button type="button" [disabled]="esignBusy[a.id]" (click)="verifyEsign(a)">{{esignBusy[a.id]?'Verifying…':'Verify & sign'}}</button></div>
+      </div>
+      <div class="esign-done" *ngIf="e.bothSigned && e.verificationCode">
+       <p><strong>Both parties signed.</strong> The agreement was activated after a fresh availability check.</p>
+       <div class="actions"><button type="button" class="secondary" (click)="downloadExecuted(a)">Download signed PDF</button><a class="btn secondary" [routerLink]="['/verify',e.verificationCode]">Public verification {{e.verificationCode}}</a></div>
+      </div>
+      <p class="error" *ngIf="esignErrors[a.id]">{{esignErrors[a.id]}}</p>
+     </ng-container>
+     <ng-template #esignLoading><p class="muted">Loading signing status…</p></ng-template>
+     <p class="muted esign-alt">Prefer to sign outside RentMove? Upload the executed PDF below; both parties must still confirm the same version.</p>
+    </div>
+
+    <div class="agreement-section signing" *ngIf="a.termType==='LONG_TERM' && (a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')">
+     <p class="section-label">EXECUTED DOCUMENT</p>
+     <p class="muted">Complete signing and applicable formalities outside RentMove. Both parties must review and confirm the same uploaded PDF before activation.</p>
+     <div *ngIf="owner"><label>Upload executed agreement (PDF, max 8 MB)</label><input type="file" accept="application/pdf" (change)="uploadExecuted(a,$event)"></div>
+     <ng-container *ngIf="documents[a.id] as doc">
+      <p class="doc-status">Document #{{doc.id}} <span [class.confirmed]="doc.ownerConfirmedAt">owner {{doc.ownerConfirmedAt?'confirmed':'pending'}}</span> <span [class.confirmed]="doc.tenantConfirmedAt">tenant {{doc.tenantConfirmedAt?'confirmed':'pending'}}</span></p>
+      <div class="actions"><button class="secondary" (click)="downloadExecuted(a)">Download executed PDF</button><button (click)="confirmExecuted(a,doc)">Confirm this version</button></div>
+     </ng-container>
+    </div>
+
+    <div class="agreement-section signing" *ngIf="a.termType==='LONG_TERM' && a.status==='ACTIVE' && documents[a.id]">
+     <p class="section-label">SIGNED COPY</p>
+     <div class="actions"><button class="secondary" (click)="downloadExecuted(a)">Download executed PDF</button><a *ngIf="a.verificationCode" class="btn secondary" [routerLink]="['/verify',a.verificationCode]">Verification {{a.verificationCode}}</a></div>
+    </div>
+
+    <div class="agreement-section renewal" *ngIf="a.termType==='LONG_TERM'">
+     <p class="section-label">RENEWAL · 11-MONTH TERMS</p>
+     <ng-container *ngIf="renewalFor(a) as r">
+      <p>Renewal #{{r.id}} <span class="chip" [ngClass]="r.status">{{r.status}}</span> · proposed {{r.proposedStart}} → {{r.proposedEnd}}<span *ngIf="r.newAgreementId"> · new agreement #{{r.newAgreementId}} awaiting signing</span></p>
+      <p *ngIf="r.note"><small>Note: {{r.note}}</small></p>
+      <div class="actions" *ngIf="r.status==='PENDING'">
+       <button *ngIf="!renewalRequesterIsOwner(r)" (click)="decideRenewal(r,true)">Approve renewal</button>
+       <button *ngIf="!renewalRequesterIsOwner(r)" class="secondary" (click)="decideRenewal(r,false)">Decline renewal</button>
+       <button *ngIf="renewalRequesterIsOwner(r)" class="secondary" (click)="cancelRenewal(r)">Withdraw renewal</button>
+      </div>
+     </ng-container>
+     <div class="renewal-request" *ngIf="a.status==='ACTIVE' && a.endDate && !renewalFor(a)">
+      <input [(ngModel)]="renewalNote" placeholder="Optional note to the other party" aria-label="Renewal note">
+      <button class="secondary" (click)="requestRenewal(a)">Request 11-month renewal</button>
+     </div>
+    </div>
+   </article>
+  </div>
+  <p class="muted" *ngIf="owner">The tenant must already have a RentMove account. Registering takes a minute and keeps both sides accountable.</p>
 </main>`})
 export class RentalsComponent {
   http = inject(HttpClient); route=inject(ActivatedRoute); owner = role() === 'OWNER'; fromEnquiry=false;
+  elevenMonthEnd = elevenMonthEnd;
+  filter='ALL';
+  agreementTabs=[{key:'ALL',label:'All'},{key:'ACTIVE',label:'Active'},{key:'PENDING',label:'Awaiting action'},{key:'CLOSED',label:'Closed'}];
+  get filteredAgreements(){const f=this.filter;return f==='ALL'?this.agreements:this.agreements.filter(a=>f==='ACTIVE'?a.status==='ACTIVE':f==='PENDING'?['DRAFT','PENDING_TENANT','PENDING_OWNER'].includes(a.status):['TERMINATED','CANCELLED'].includes(a.status));}
+  statusCount(status:string){return this.agreements.filter(a=>a.status===status).length;}
+  get pendingCount(){return this.agreements.filter(a=>['DRAFT','PENDING_TENANT','PENDING_OWNER'].includes(a.status)).length;}
+  get closedCount(){return this.agreements.filter(a=>['TERMINATED','CANCELLED'].includes(a.status)).length;}
   agreements: Agreement[] = []; properties: PropertyOption[] = []; notice = ''; error = ''; mandateMethod = 'UPI_AUTOPAY';
-  form: any = { propertyId: null, tenantEmail: '', rentAmount: null, depositAmount: 0, termType: 'LONG_TERM', billingDay: new Date().getDate() > 28 ? 28 : new Date().getDate(), startDate: new Date().toISOString().slice(0,10), endDate: '', notes: '' };
+  documents:Record<number,{id:number;sha256:string;ownerConfirmedAt:string|null;tenantConfirmedAt:string|null}>={};
+  esign:Record<number,EsignStatus>={};
+  esignForms:Record<number,{aadhaarLast4:string;consent:boolean;acceptSandbox:boolean}>={};
+  esignOtps:Record<number,{requestId:number;otp:string;shown:string}>={};
+  esignErrors:Record<number,string>={};
+  esignBusy:Record<number,boolean>={};
+  renewals: Renewal[] = []; renewalNote = ''; endAuto = true;
+  form: any = { propertyId: null, tenantEmail: '', rentAmount: null, depositAmount: null, termType: 'LONG_TERM', billingDay: new Date().getDate() > 28 ? 28 : new Date().getDate(), startDate: new Date().toISOString().slice(0,10), endDate: elevenMonthEnd(new Date().toISOString().slice(0,10)), notes: '' };
   constructor(){
     const enquiryId=Number(this.route.snapshot.queryParamMap.get('enquiryId'));
     if(this.owner && Number.isSafeInteger(enquiryId) && enquiryId>0){
@@ -116,14 +304,57 @@ export class RentalsComponent {
     }
     this.load();
   }
-  load(){ this.http.get<Agreement[]>(`${api}/agreements`).subscribe({next:x=>{this.agreements=x;this.error=''},error:e=>this.error=message(e,'Please log in.')}); if(this.owner) this.http.get<PropertyOption[]>(`${api}/properties/mine`).subscribe(x=>this.properties=x.filter(p=>p.category==='RENT')); }
+  load(){ this.http.get<Agreement[]>(`${api}/agreements`).subscribe({next:x=>{this.agreements=x;this.error='';for(const a of x)if(a.termType==='LONG_TERM'){this.loadDocument(a);if(a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')this.loadEsign(a);}},error:e=>this.error=message(e,'Please log in.')}); this.loadRenewals(); if(this.owner) this.http.get<PropertyOption[]>(`${api}/properties/mine`).subscribe(x=>this.properties=x.filter(p=>p.category==='RENT'&&p.status==='ACTIVE')); }
+  get canCreate(){const f=this.form;return !!f.propertyId && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.tenantEmail||'') && Number(f.rentAmount)>0 && !!f.startDate && !!f.endDate && f.endDate>f.startDate && f.endDate<=elevenMonthEnd(f.startDate) && Number(f.billingDay)>=1 && Number(f.billingDay)<=28;}
+  onStartChange(){if(!this.form.startDate)return;const max=elevenMonthEnd(this.form.startDate);if(this.endAuto||!this.form.endDate||this.form.endDate<=this.form.startDate||this.form.endDate>max){this.form.endDate=max;this.endAuto=true;}}
+  loadEsign(a:Agreement){
+    if(!this.esignForms[a.id])this.esignForms[a.id]={aadhaarLast4:'',consent:false,acceptSandbox:false};
+    this.http.get<EsignStatus>(`${api}/agreements/${a.id}/esign`).subscribe({next:e=>this.esign[a.id]=e,error:()=>delete this.esign[a.id]});
+  }
+  startEsign(a:Agreement){
+    const f=this.esignForms[a.id];
+    if(!f){return;}
+    if(!/^\d{4}$/.test(f.aadhaarLast4)){this.esignErrors[a.id]='Enter the last four digits of the Aadhaar number.';return;}
+    if(!f.consent||!f.acceptSandbox){this.esignErrors[a.id]='Tick both consent boxes before requesting an OTP.';return;}
+    this.esignBusy[a.id]=true;this.esignErrors[a.id]='';delete this.esignOtps[a.id];
+    this.http.post<{requestId:number;sandboxOtp:string;expiresAt:string}>(`${api}/agreements/${a.id}/esign/start`,{aadhaarLast4:f.aadhaarLast4,consent:true,acceptSandbox:true}).subscribe({
+      next:r=>{this.esignBusy[a.id]=false;this.esignOtps[a.id]={requestId:r.requestId,otp:'',shown:r.sandboxOtp};this.loadEsign(a);},
+      error:e=>{this.esignBusy[a.id]=false;this.esignErrors[a.id]=message(e,'Could not start signing.');}
+    });
+  }
+  verifyEsign(a:Agreement){
+    const o=this.esignOtps[a.id];
+    if(!o||!/^\d{6}$/.test(o.otp)){this.esignErrors[a.id]='Enter the six-digit OTP.';return;}
+    this.esignBusy[a.id]=true;this.esignErrors[a.id]='';
+    this.http.post<EsignStatus>(`${api}/agreements/${a.id}/esign/verify`,{requestId:o.requestId,otp:o.otp}).subscribe({
+      next:e=>{this.esignBusy[a.id]=false;this.esign[a.id]=e;delete this.esignOtps[a.id];this.notice=e.bothSigned?'Both parties signed. The agreement is active and the signed PDF is ready.':'Signature recorded. Waiting for the other party.';this.error='';this.load();},
+      error:e=>{this.esignBusy[a.id]=false;this.esignErrors[a.id]=message(e,'Could not verify the OTP.');}
+    });
+  }
+  loadRenewals(){this.http.get<Renewal[]>(`${api}/agreements/renewals`).subscribe({next:r=>this.renewals=r,error:()=>this.renewals=[]});}
+  renewalFor(a:Agreement){return this.renewals.find(r=>r.agreementId===a.id && (r.status==='PENDING'||r.status==='APPROVED'));}
+  renewalRequesterIsOwner(r:Renewal){return r.requestedByName===r.ownerName;}
+  requestRenewal(a:Agreement){this.http.post<Renewal>(`${api}/agreements/renewals/request`,{agreementId:a.id,note:this.renewalNote||null}).subscribe({next:()=>{this.notice='Renewal requested. It takes effect only after approval and a fresh signed agreement.';this.renewalNote='';this.error='';this.loadRenewals();},error:e=>this.error=message(e,'Could not request renewal.')});}
+  decideRenewal(r:Renewal,approve:boolean){this.http.post<Renewal>(`${api}/agreements/renewals/${r.id}/${approve?'approve':'decline'}`,{}).subscribe({next:()=>{this.notice=approve?'Renewal approved. The fresh agreement is awaiting signing.':'Renewal declined.';this.error='';this.load();},error:e=>this.error=message(e,'Could not update the renewal.')});}
+  cancelRenewal(r:Renewal){this.http.post<Renewal>(`${api}/agreements/renewals/${r.id}/cancel`,{}).subscribe({next:()=>{this.notice='Renewal request withdrawn.';this.error='';this.loadRenewals();},error:e=>this.error=message(e,'Could not withdraw the renewal.')});}
+  loadDocument(a:Agreement){this.http.get<{id:number;sha256:string;ownerConfirmedAt:string|null;tenantConfirmedAt:string|null}>(`${api}/agreements/${a.id}/executed-document`).subscribe({next:doc=>this.documents[a.id]=doc,error:()=>delete this.documents[a.id]});}
+  uploadExecuted(a:Agreement,event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];input.value='';if(!file)return;const form=new FormData();form.append('file',file);this.http.post(`${api}/agreements/${a.id}/executed-document`,form).subscribe({next:()=>{this.notice='Document uploaded. Both parties must review and confirm this version.';this.loadDocument(a)},error:e=>this.error=message(e,'Could not upload the executed agreement.')});}
+  downloadExecuted(a:Agreement){this.http.get(`${api}/agreements/${a.id}/executed-document/file`,{responseType:'blob'}).subscribe({next:blob=>{const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`executed-agreement-${a.id}.pdf`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},error:()=>this.error='Could not download the executed agreement.'});}
+  confirmExecuted(a:Agreement,doc:{id:number;sha256:string}){if(!window.confirm('Have you reviewed this exact uploaded document and confirm it is the executed agreement?'))return;this.http.post(`${api}/agreements/${a.id}/executed-document/confirm`,{documentId:doc.id,sha256:doc.sha256}).subscribe({next:()=>{this.notice='Confirmation recorded. Activation requires both parties and available dates.';this.load()},error:e=>this.error=message(e,'Could not confirm the document.')});}
   create(){
-    if(!this.form.propertyId||!this.form.tenantEmail||!this.form.rentAmount){this.error='Choose a property, tenant email and monthly rent.';return;}
-    const body={...this.form, depositAmount:this.form.depositAmount||0, endDate:this.form.endDate||null};
-    this.http.post(`${api}/agreements`,body).subscribe({next:()=>{this.notice='Draft agreement created. Send it to the tenant when ready.';this.error='';this.form.tenantEmail='';this.load();},error:e=>this.error=message(e,'Could not create the agreement.')});
+    if(!this.canCreate){this.error='Check the property, tenant email, rent, billing day and dates. A long-term term is at most 11 months.';return;}
+    const start=new Date(this.form.startDate); const end=new Date(this.form.endDate);
+    if(isNaN(start.getTime())||isNaN(end.getTime())){this.error='Choose valid start and end dates.';return;}
+    const max=new Date(elevenMonthEnd(this.form.startDate));
+    if(end>max){this.error='The latest selectable end date is '+elevenMonthEnd(this.form.startDate)+'. Choose an earlier date.';return;}
+    const body={...this.form, termType:'LONG_TERM', depositAmount:this.form.depositAmount||0, endDate:this.form.endDate};
+    this.http.post(`${api}/agreements`,body).subscribe({next:()=>{this.notice='Draft agreement created. Send it to the tenant when ready.';this.error='';this.form.tenantEmail='';this.form.notes='';this.load();},error:e=>this.error=message(e,'Could not create the agreement.')});
   }
   send(a:Agreement){ this.act(a,'send','Agreement sent to the tenant.'); }
+  downloadDraft(a:Agreement){this.http.get(`${api}/agreements/${a.id}/draft.pdf`,{responseType:'blob'}).subscribe({next:blob=>{const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`rentmove-review-draft-${a.id}.pdf`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.notice='Review draft downloaded. It is not a signed or legally reviewed agreement.';this.error='';},error:()=>this.error='Could not create the review draft. The current PDF supports Latin-1 text only.'});}
   accept(a:Agreement){ this.act(a,'accept','Agreement accepted. Rent invoices are now live.'); }
+  approve(a:Agreement){if(window.confirm('Approve this request on the listed rent, deposit, dates and owner conditions? Tenant questions or requested changes are not included in those terms.'))this.act(a,'approve','Request approved on the listed terms. Rent invoices are now live.');}
+  declineRequest(a:Agreement){if(window.confirm('Decline this stay request?'))this.act(a,'owner-decline','Stay request declined.');}
   decline(a:Agreement){ this.act(a,'decline','Invitation declined.'); }
   terminate(a:Agreement){ this.act(a,'terminate','Agreement closed.'); }
   settle(a:Agreement){ this.act(a,'commission/settle','Commission recorded as paid (mock settlement).'); }
@@ -164,15 +395,16 @@ export class RentalsComponent {
     <td>{{i.dueDate}}<br><small *ngIf="i.overdue" class="warn">Overdue</small></td>
     <td><strong>₹{{i.amount|number:'1.0-0'}}</strong><br><small>paid ₹{{i.amountPaid|number:'1.0-0'}}</small></td>
     <td><span class="chip" [ngClass]="i.status">{{i.status.replace('_',' ')}}</span></td>
-    <td><div class="actions"><button *ngIf="i.balance>0" (click)="pay(i)">{{owner?'Record payment':'Simulate payment'}}</button><button *ngIf="!owner && i.balance>0" (click)="sandboxPay(i)">Razorpay test checkout</button></div></td>
+    <td><div class="actions"><button *ngIf="i.balance>0" (click)="pay(i)">{{owner?'Record payment':'Simulate payment'}}</button><button *ngIf="!owner && i.balance>0" (click)="sandboxPay(i)">{{payMode==='LIVE'?'Pay with Razorpay':'Razorpay test checkout'}}</button></div></td>
    </tr></tbody>
   </table>
  </div>
- <p class="muted">Razorpay test checkout requires test credentials and uses no real funds. Simulated payments and auto-debit do not contact a provider.</p>
+ <p class="muted">{{payMode==='LIVE'?'Online payments are processed by Razorpay in live mode.':'Razorpay test checkout requires test credentials and uses no real funds.'}} Simulated payments and auto-debit do not contact a provider.</p>
 </main>`})
 export class InvoicesComponent {
   http=inject(HttpClient); owner=role()==='OWNER'; invoices:Invoice[]=[]; method=this.owner?'CASH':'UPI'; notice=''; error='';
-  constructor(){this.load();}
+  payMode='TEST'; payAvailable=true;
+  constructor(){this.load();if(!this.owner)this.http.get<{mode:string;available:boolean}>(`${api}/payments/checkout/config`).subscribe({next:c=>{this.payMode=c.mode;this.payAvailable=c.available},error:()=>this.payAvailable=false});}
   load(){this.http.get<Invoice[]>(`${api}/invoices`).subscribe({next:x=>{this.invoices=x;this.error=''},error:e=>this.error=message(e,'Please log in.')});}
   get outstanding(){return this.invoices.filter(i=>i.balance>0&&i.status!=='VOID').reduce((s,i)=>s+i.balance,0);}
   get overdue(){return this.invoices.filter(i=>i.balance>0&&i.status!=='VOID'&&i.overdue).reduce((s,i)=>s+i.balance,0);}
@@ -180,15 +412,17 @@ export class InvoicesComponent {
   pay(i:Invoice){const path=this.owner?`${api}/invoices/${i.id}/record-payment`:`${api}/invoices/${i.id}/pay`;this.http.post(path,{method:this.method}).subscribe({next:()=>{this.notice=this.owner?'Payment recorded.':'Payment successful (mock).';this.error='';this.load();},error:e=>this.error=message(e,'Payment could not be recorded.')});}
   async sandboxPay(i:Invoice){
     this.error='';this.notice='';
+    if(!this.payAvailable){this.error='Online payments are not configured on this deployment.';return;}
+    const live=this.payMode==='LIVE';
     try {
       if(typeof Razorpay==='undefined') await new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=()=>resolve();script.onerror=()=>reject(new Error('Could not load Razorpay Checkout.'));document.head.appendChild(script);});
-      this.http.post<any>(`${api}/sandbox/razorpay/orders`,{invoiceId:i.id}).subscribe({next:o=>{
-        const checkout=new Razorpay({key:o.keyId,amount:o.amount,currency:o.currency,order_id:o.orderId,name:'RentMove (test mode)',description:i.invoiceNumber,
-          handler:(r:any)=>this.http.post(`${api}/sandbox/razorpay/verify`,{orderId:r.razorpay_order_id,paymentId:r.razorpay_payment_id,signature:r.razorpay_signature}).subscribe({next:()=>{this.notice='Razorpay test payment verified. No real funds were transferred.';this.load();},error:e=>this.error=message(e,'Verification failed; contact support before retrying.')}),
-          modal:{ondismiss:()=>this.notice='Test checkout closed; no payment recorded.'}});
-        checkout.on('payment.failed',(r:any)=>{this.error=r?.error?.description||'Razorpay test payment failed.';});
+      this.http.post<any>(`${api}/payments/checkout/orders`,{kind:'RENT_INVOICE',referenceId:i.id,requestKey:crypto.randomUUID()}).subscribe({next:o=>{
+        const checkout=new Razorpay({key:o.keyId,amount:o.amount,currency:o.currency,order_id:o.orderId,name:live?'RentMove':'RentMove (test mode)',description:i.invoiceNumber,
+          handler:(r:any)=>this.http.post(`${api}/payments/checkout/verify`,{intentId:o.intentId,orderId:r.razorpay_order_id,paymentId:r.razorpay_payment_id,signature:r.razorpay_signature}).subscribe({next:(v:any)=>{this.notice=live?`Payment verified (${v.amountPaise/100}).`:'Razorpay test payment verified. No real funds were transferred.';this.load();},error:e=>this.error=message(e,'Verification failed; contact support before retrying.')}),
+          modal:{ondismiss:()=>this.notice=live?'Checkout closed; no payment recorded.':'Test checkout closed; no payment recorded.'}});
+        checkout.on('payment.failed',(r:any)=>{this.error=r?.error?.description||'Razorpay payment failed.';});
         checkout.open();
-      },error:e=>this.error=message(e,'Could not create test order.')});
+      },error:e=>this.error=message(e,'Could not create the payment order.')});
     } catch(e:any){this.error=e.message||'Could not load Razorpay Checkout.';}
   }
   runAutoDebit(){this.http.post<any>(`${api}/payments/auto-debit/run`,{}).subscribe({next:r=>{this.notice=`Auto-debit ran: ${r.paid} payment(s), ₹${r.total}.`+(r.attempts?.filter((a:any)=>a.status==='SKIPPED').length?` Some items were skipped due to mandate limits.`:'');this.load();},error:e=>this.error=message(e,'Auto-debit failed. Enable a mandate first.')});}
@@ -283,7 +517,7 @@ export class PaymentsComponent {
 <main class="wrap narrow">
  <p class="eyebrow">RENTMOVE PREMIUM</p>
  <h1>The full picture of your portfolio.</h1>
- <p class="muted">Premium gives owners a per-property outlook — occupancy, rent collected, outstanding dues, utility arrears and next due dates — and halves the one-time commission when a tenancy is signed.</p>
+ <p class="muted">Premium gives owners analytics, per-property and per-stay payouts, priority placement with a Premium host badge, and lower commission — {{plan?.premiumCommissionPercent ?? 2}}% instead of {{plan?.freeCommissionPercent ?? 5}}% on a long-term signing, and {{plan?.stayPremiumCommissionPercent ?? 7}}% instead of {{plan?.stayFreeCommissionPercent ?? 10}}% on short stays.</p>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
  <div class="panel pad" *ngIf="plan">
   <div class="split">
@@ -295,12 +529,12 @@ export class PaymentsComponent {
     <button *ngIf="plan.premium" class="secondary" (click)="cancel()">Cancel Premium</button>
    </div>
    <div class="plan-compare">
-    <div><strong>Free</strong><p>₹0/month</p><ul><li>{{plan.freeCommissionPercent}}% signing commission</li><li>Rent, invoices, bills, payment ledger</li><li>Portfolio totals</li></ul></div>
-    <div class="featured"><strong>Premium</strong><p>₹{{plan.premiumPricePerMonth|number:'1.0-0'}}/month</p><ul><li><b>{{plan.premiumCommissionPercent}}% signing commission</b></li><li>Full per-property outlook</li><li>Occupancy, dues & next-due dates</li><li>Priority support (coming)</li></ul></div>
+    <div><strong>Free</strong><p>₹0/month</p><ul><li>{{plan.freeCommissionPercent}}% long-term signing commission</li><li>{{plan.stayFreeCommissionPercent}}% short-stay commission</li><li>Rent, invoices, bills, payment ledger</li><li>Portfolio totals</li></ul></div>
+    <div class="featured"><strong>Premium</strong><p>₹{{plan.premiumPricePerMonth|number:'1.0-0'}}/month</p><ul><li><b>{{plan.premiumCommissionPercent}}% long-term signing commission</b></li><li><b>{{plan.stayPremiumCommissionPercent}}% short-stay commission</b></li><li>Revenue & occupancy analytics</li><li>Per-property and per-stay payout statements</li><li>Priority placement + Premium host badge</li></ul></div>
    </div>
   </div>
  </div>
- <p class="muted">Subscription payments are simulated in this build. Premium commission is applied to agreements accepted while Premium is active.</p>
+ <p class="muted">Subscription payments are simulated in this build. Commission rates apply to agreements and stays accepted while Premium is active; payouts and subscription charges are not automated in this demo.</p>
 </main>`})
 export class PremiumComponent {
   http=inject(HttpClient); plan?:Plan; notice=''; error='';

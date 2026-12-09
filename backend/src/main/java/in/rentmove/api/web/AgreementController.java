@@ -16,6 +16,9 @@ import java.util.List;
  @GetMapping public List<AgreementService.View> mine(Authentication a){return agreements.mine(current(a));}
  @GetMapping("/{id}") public AgreementService.View get(@PathVariable Long id,Authentication a){return agreements.get(id,current(a));}
  @PostMapping @ResponseStatus(HttpStatus.CREATED) public AgreementService.View create(@Valid @RequestBody AgreementService.CreateRequest r,Authentication a){return agreements.create(current(a),r);}
+ @PostMapping("/requests") @ResponseStatus(HttpStatus.CREATED) public AgreementService.View request(@Valid @RequestBody AgreementService.StayRequest r,Authentication a){return agreements.requestStay(current(a),r);}
+ @PostMapping("/{id}/approve") public AgreementService.View approve(@PathVariable Long id,Authentication a){return agreements.approveRequest(id,current(a));}
+ @PostMapping("/{id}/owner-decline") public AgreementService.View ownerDecline(@PathVariable Long id,Authentication a){return agreements.declineRequest(id,current(a));}
  @PostMapping("/{id}/send") public AgreementService.View send(@PathVariable Long id,Authentication a){return agreements.send(id,current(a));}
  @PostMapping("/{id}/accept") public AgreementService.View accept(@PathVariable Long id,Authentication a){return agreements.accept(id,current(a));}
  @PostMapping("/{id}/decline") public AgreementService.View decline(@PathVariable Long id,Authentication a){return agreements.decline(id,current(a));}

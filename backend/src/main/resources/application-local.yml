@@ -1,3 +1,9 @@
 spring:
   config:
     import: optional:file:./.env[.properties]
+app:
+  # Demo/local only: keep uploaded executed agreements on private local disk.
+  # Production must set app.agreement-bucket (S3) and leave this unset.
+  agreement-dir: ${AGREEMENT_DIR:./private-agreements}
+  # Clearly labelled demo fallback; never enabled by the prod profile.
+  google-demo-enabled: ${GOOGLE_DEMO_ENABLED:true}

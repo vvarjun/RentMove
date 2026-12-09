@@ -20,8 +20,21 @@ app:
   demo-data: ${DEMO_DATA:false}
   razorpay-key-id: ${RAZORPAY_KEY_ID:}
   razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+  razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  razorpay-api-url: ${RAZORPAY_API_URL:https://api.razorpay.com/v1}
+  google-client-id: ${GOOGLE_CLIENT_ID:}
+  google-demo-enabled: ${GOOGLE_DEMO_ENABLED:false}
+  esign:
+    provider: ${ESIGN_PROVIDER:sandbox}
+    consent-version: ${ESIGN_CONSENT_VERSION:ESIGN-CONSENT-2026-11}
+    otp-ttl-minutes: ${ESIGN_OTP_TTL_MINUTES:10}
+    max-otp-attempts: ${ESIGN_MAX_OTP_ATTEMPTS:5}
+    sandbox-stamp-duty: ${ESIGN_SANDBOX_STAMP_DUTY:200}
+    stamp-state: ${ESIGN_STAMP_STATE:Kerala}
   billing:
     commission-free-percent: ${COMMISSION_FREE_PERCENT:5}
     commission-premium-percent: ${COMMISSION_PREMIUM_PERCENT:2}
+    stay-commission-free-percent: ${STAY_COMMISSION_FREE_PERCENT:10}
+    stay-commission-premium-percent: ${STAY_COMMISSION_PREMIUM_PERCENT:7}
     premium-price: ${PREMIUM_PRICE:499}
     premium-days: ${PREMIUM_DAYS:30}

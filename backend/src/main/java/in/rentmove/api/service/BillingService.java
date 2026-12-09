@@ -2,7 +2,9 @@ package in.rentmove.api.service;
 import in.rentmove.api.model.*;
 import in.rentmove.api.repo.*;
 import jakarta.validation.constraints.*;
+import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,8 +20,9 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
  private final UtilityBillRepository bills;
  private final PaymentRepository payments;
  private final DebitMandateRepository mandates;
- public BillingService(AgreementRepository agreements,RentInvoiceRepository invoices,UtilityBillRepository bills,PaymentRepository payments,DebitMandateRepository mandates){
-  this.agreements=agreements;this.invoices=invoices;this.bills=bills;this.payments=payments;this.mandates=mandates;
+ private final EntityManager entityManager; private final JdbcTemplate jdbc;
+ public BillingService(AgreementRepository agreements,RentInvoiceRepository invoices,UtilityBillRepository bills,PaymentRepository payments,DebitMandateRepository mandates,EntityManager entityManager,JdbcTemplate jdbc){
+  this.agreements=agreements;this.invoices=invoices;this.bills=bills;this.payments=payments;this.mandates=mandates;this.entityManager=entityManager;this.jdbc=jdbc;
  }
 
  public record InvoiceView(Long id,String invoiceNumber,Long agreementId,Long propertyId,String propertyTitle,String tenantName,
@@ -33,7 +36,10 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
  public record PaymentView(Long id,String type,Long invoiceId,String invoiceNumber,Long billId,String billType,
                            Long agreementId,String propertyTitle,Long subscriptionId,String payerName,String payeeName,
                            BigDecimal amount,String method,String reference,String status,Instant paidAt,String note,String direction){}
- public record PayRequest(BigDecimal amount,Payment.Method method,String reference,@Size(max=500) String note){}
+ public record PayRequest(BigDecimal amount,Payment.Method method,String reference,@Size(max=500) String note,
+                          String providerOrderId,String providerPaymentId,Long intentId){
+  public PayRequest(BigDecimal amount,Payment.Method method,String reference,String note){this(amount,method,reference,note,null,null,null);}
+ }
  public record NewBill(@NotNull Long agreementId,@NotNull UtilityBill.BillType billType,String provider,@Size(max=80) String billNumber,
                        @NotNull LocalDate periodStart,@NotNull LocalDate periodEnd,@NotNull LocalDate dueDate,
                        @NotNull @DecimalMin("1") BigDecimal amount,@Size(max=1000) String note){}
@@ -105,7 +111,11 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   p.payer=inv.tenant;p.payee=inv.owner;p.amount=amount;p.method=method;
   p.reference=reference(request.reference(),"RENT-"+inv.invoiceNumber);p.status=Payment.Status.SUCCESS;
   p.paidAt=now;p.recordedBy=actor;p.note=autoNote!=null?autoNote:request.note();
-  payments.save(p);
+  p.providerOrderId=request.providerOrderId();p.providerPaymentId=request.providerPaymentId();
+  p.intentId=request.intentId();
+  String rentKey=request.intentId()!=null?"pi-"+request.intentId()
+    :"rent:"+inv.id+":"+amount+":"+inv.tenant.id+":"+java.time.LocalDate.now();
+  if(!insertPayment(p,rentKey))return inv;
   inv.amountPaid=money(inv.amountPaid.add(amount));
   if(inv.amountPaid.compareTo(inv.amount)>=0){inv.status=RentInvoice.Status.PAID;inv.paidAt=now;}
   else inv.status=RentInvoice.Status.PARTIALLY_PAID;
@@ -136,6 +146,7 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
 
  @Transactional public BillView payBill(Long id,AppUser actor,PayRequest request){
   UtilityBill bill=bills.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Bill not found"));
+  lockBill(bill);
   boolean tenant=bill.tenant.id.equals(actor.id);boolean owner=bill.owner.id.equals(actor.id);
   if(!tenant&&!owner)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You are not part of this agreement");
   return billView(settleBill(bill,actor,request,null,null));
@@ -150,13 +161,14 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   p.payer=bill.tenant;p.payee=bill.owner;p.amount=bill.amount;p.method=method;
   p.reference=reference(request.reference(),"BILL-"+bill.id);p.status=Payment.Status.SUCCESS;
   p.paidAt=now;p.recordedBy=actor;p.note=autoNote!=null?autoNote:request.note();
-  payments.save(p);
+  if(!insertPayment(p,"bill:"+bill.id))return bill;
   bill.status=UtilityBill.Status.PAID;bill.paidAt=now;
   return bills.save(bill);
  }
 
  @Transactional public BillView voidBill(Long id,AppUser owner){
   UtilityBill bill=bills.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Bill not found"));
+  lockBill(bill);
   if(!bill.owner.id.equals(owner.id))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This bill belongs to another owner");
   if(bill.status==UtilityBill.Status.PAID)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"A paid bill cannot be voided");
   bill.status=UtilityBill.Status.VOID;bills.save(bill);
@@ -175,8 +187,10 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
    Agreement agreement=mandate.agreement;
    if(agreement.status!=Agreement.Status.ACTIVE)continue;
    generateInvoices(agreement,LocalDate.now());
-   for(RentInvoice inv:invoices.findByAgreementIdOrderByPeriodStartAsc(agreement.id)){
-    BigDecimal balance=money(inv.amount.subtract(inv.amountPaid));
+    for(RentInvoice inv:invoices.findByAgreementIdOrderByPeriodStartAsc(agreement.id)){
+     entityManager.createNativeQuery("select id from rent_invoices where id = :id for update").setParameter("id",inv.id).getSingleResult();
+     entityManager.refresh(inv);
+     BigDecimal balance=money(inv.amount.subtract(inv.amountPaid));
     if(inv.status==RentInvoice.Status.VOID||balance.signum()<=0)continue;
     if(inv.dueDate.isAfter(LocalDate.now()))continue;
     if(mandate.maxAmount!=null&&balance.compareTo(mandate.maxAmount)>0){
@@ -186,8 +200,9 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
     settleInvoice(inv,tenant,new PayRequest(balance,Payment.Method.AUTO_DEBIT,null,null),Payment.Method.AUTO_DEBIT,"Auto-debit via "+mandate.method);
     attempts.add(new AutoDebitAttempt("RENT",inv.id,inv.invoiceNumber,balance,"PAID","Auto-debit successful"));paid++;total=total.add(balance);
    }
-   for(UtilityBill bill:bills.findByAgreementIdOrderByDueDateDesc(agreement.id)){
-    if(bill.status!=UtilityBill.Status.UNPAID||bill.dueDate.isAfter(LocalDate.now()))continue;
+    for(UtilityBill bill:bills.findByAgreementIdOrderByDueDateDesc(agreement.id)){
+     lockBill(bill);
+     if(bill.status!=UtilityBill.Status.UNPAID||bill.dueDate.isAfter(LocalDate.now()))continue;
     if(mandate.maxAmount!=null&&bill.amount.compareTo(mandate.maxAmount)>0){
      attempts.add(new AutoDebitAttempt("BILL",bill.id,bill.billType+" bill",bill.amount,"SKIPPED","Exceeds the mandate limit of ₹"+mandate.maxAmount));
      continue;
@@ -200,6 +215,8 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
  }
 
  @Transactional public void settleCommission(Agreement agreement,AppUser owner){
+  entityManager.createNativeQuery("select id from agreements where id = :id for update").setParameter("id",agreement.id).getSingleResult();
+  entityManager.refresh(agreement);
   if(!agreement.owner.id.equals(owner.id))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This agreement belongs to another owner");
   if(agreement.status!=Agreement.Status.ACTIVE)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Commission is due only on active agreements");
   if(agreement.commissionStatus!=Agreement.CommissionStatus.PENDING)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Commission is not pending");
@@ -207,7 +224,7 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   p.amount=agreement.commissionAmount;p.method=Payment.Method.MOCK;p.reference=reference(null,"COMM-"+agreement.id);
   p.status=Payment.Status.SUCCESS;p.paidAt=Instant.now();p.recordedBy=owner;
   p.note="Platform commission ("+agreement.commissionPercent+"%) for agreement #"+agreement.id+" (mock payment)";
-  payments.save(p);
+  if(!insertPayment(p,"comm:"+agreement.id))return;
   agreement.commissionStatus=Agreement.CommissionStatus.PAID;agreements.save(agreement);
  }
 
@@ -237,6 +254,20 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
     p.method.name(),p.reference,p.status.name(),p.paidAt,p.note,direction);
  }
 
+ private void lockBill(UtilityBill bill){
+  entityManager.createNativeQuery("select id from utility_bills where id = :id for update").setParameter("id",bill.id).getSingleResult();
+  entityManager.refresh(bill);
+ }
+ /** Durable idempotency: a duplicate concurrent settlement inserts no second ledger row. */
+ private boolean insertPayment(Payment p,String key){
+  p.idempotencyKey=key;
+  Long id=jdbc.queryForObject("insert into payments(payment_type,invoice_id,bill_id,agreement_id,subscription_id,payer_id,payee_id,amount,method,reference,status,paid_at,recorded_by,note,provider_order_id,provider_payment_id,intent_id,idempotency_key) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict (idempotency_key) do nothing returning id",Long.class,
+   p.paymentType.name(),p.invoice==null?null:p.invoice.id,p.bill==null?null:p.bill.id,p.agreement==null?null:p.agreement.id,
+   p.subscription==null?null:p.subscription.id,p.payer.id,p.payee==null?null:p.payee.id,p.amount,p.method.name(),
+   p.reference,p.status.name(),java.sql.Timestamp.from(p.paidAt),p.recordedBy==null?null:p.recordedBy.id,p.note,
+   p.providerOrderId,p.providerPaymentId,p.intentId,key);
+  return id!=null;
+ }
  private String reference(String provided,String prefix){return provided==null||provided.isBlank()?prefix+"-"+UUID.randomUUID().toString().substring(0,6).toUpperCase():provided.trim();}
  private BigDecimal money(BigDecimal value){return value.setScale(2,RoundingMode.HALF_UP);}
 }

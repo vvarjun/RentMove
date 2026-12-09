@@ -18,10 +18,12 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
  private final PricingService pricing;
  private final BillingService billing;
  private final AgreementService agreementService;
+ private final org.springframework.jdbc.core.JdbcTemplate jdbc;
  public DashboardService(PropertyRepository properties,AgreementRepository agreements,RentInvoiceRepository invoices,UtilityBillRepository bills,
-                         PaymentRepository payments,PricingService pricing,BillingService billing,AgreementService agreementService){
+                         PaymentRepository payments,PricingService pricing,BillingService billing,AgreementService agreementService,
+                         org.springframework.jdbc.core.JdbcTemplate jdbc){
   this.properties=properties;this.agreements=agreements;this.invoices=invoices;this.bills=bills;this.payments=payments;
-  this.pricing=pricing;this.billing=billing;this.agreementService=agreementService;
+  this.pricing=pricing;this.billing=billing;this.agreementService=agreementService;this.jdbc=jdbc;
  }
 
  public record Totals(int propertyCount,int occupiedProperties,int activeAgreements,BigDecimal monthlyRentRoll,
@@ -34,7 +36,10 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
                                 String occupancyStatus,LocalDate upcomingStartDate,BigDecimal upcomingRent){}
  public record OwnerDashboard(boolean premium,BigDecimal premiumPricePerMonth,BigDecimal commissionPercent,
                               BigDecimal freeCommissionPercent,BigDecimal premiumCommissionPercent,Totals totals,
-                              List<PropertyOutlook> outlook,String upsell){}
+                              List<PropertyOutlook> outlook,String upsell,
+                              BigDecimal stayCommissionPercent,BigDecimal stayGross,BigDecimal stayCommission,
+                              BigDecimal stayPayoutPending,int confirmedStays,List<MonthPoint> analytics){}
+ public record MonthPoint(String month,BigDecimal rent,BigDecimal stays){}
  public record TenantTotals(int activeRentals,BigDecimal monthlyRent,BigDecimal depositHeld,BigDecimal rentDue,
                             BigDecimal rentOverdue,BigDecimal billsDue,BigDecimal billsOverdue,LocalDate nextRentDue,
                             int openInvoices,int openBills){}
@@ -67,8 +72,12 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
   boolean premium=pricing.isPremium(owner.id);
   List<PropertyOutlook> outlook=premium?props.stream().map(p->outlook(p,ags,invs,bs,ps,today,month)).toList():List.of();
   String upsell=premium?null:"Upgrade to Premium to unlock per-property collection, dues, occupancy and next-due outlook.";
+  java.util.Map<String,Object> stay=jdbc.queryForMap("select coalesce(sum(total),0) gross, coalesce(sum(commission_amount),0) commission, coalesce(sum(case when payout_status='PENDING' then owner_payout else 0 end),0) payout, count(*) stays from short_stay_bookings where owner_id=? and status='CONFIRMED'",owner.id);
   return new OwnerDashboard(premium,pricing.premiumPrice(),pricing.commissionPercent(owner.id),pricing.freeCommissionPercent(),
-    pricing.premiumCommissionPercent(),totals,outlook,upsell);
+    pricing.premiumCommissionPercent(),totals,outlook,upsell,pricing.stayCommissionPercent(owner.id),
+    money((BigDecimal)stay.get("gross")),money((BigDecimal)stay.get("commission")),
+    money((BigDecimal)stay.get("payout")),((Number)stay.get("stays")).intValue(),
+    premium?analytics(owner,ps):List.of());
  }
 
  @Transactional public TenantDashboard tenant(AppUser user){
@@ -112,5 +121,17 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
  private boolean openInvoice(RentInvoice i){return i.status!=RentInvoice.Status.VOID&&i.status!=RentInvoice.Status.PAID&&balance(i).signum()>0;}
  private BigDecimal balance(RentInvoice i){return money(i.amount.subtract(i.amountPaid));}
  private boolean inMonth(Instant instant,YearMonth month){return instant!=null&&YearMonth.from(instant.atZone(ZoneId.systemDefault()).toLocalDate()).equals(month);}
+ private List<MonthPoint> analytics(AppUser owner,List<Payment> ps){
+  java.util.Map<String,BigDecimal> stays=new java.util.HashMap<>();
+  jdbc.query("select to_char(date_trunc('month',check_in),'YYYY-MM') ym,coalesce(sum(total),0) total from short_stay_bookings where owner_id=? and status='CONFIRMED' group by 1",
+    (java.sql.ResultSet rs)->{stays.put(rs.getString("ym"),rs.getBigDecimal("total"));},owner.id);
+  List<MonthPoint> points=new java.util.ArrayList<>();
+  for(int i=5;i>=0;i--){
+   YearMonth m=YearMonth.now().minusMonths(i);
+   BigDecimal rent=ps.stream().filter(p->p.paymentType==Payment.Type.RENT&&inMonth(p.paidAt,m)).map(p->p.amount).reduce(BigDecimal.ZERO,BigDecimal::add);
+   points.add(new MonthPoint(m.toString(),money(rent),money(stays.getOrDefault(m.toString(),BigDecimal.ZERO))));
+  }
+  return points;
+ }
  private BigDecimal money(BigDecimal value){return value.setScale(2,RoundingMode.HALF_UP);}
 }
