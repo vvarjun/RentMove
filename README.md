@@ -4,6 +4,54 @@ Kerala-first rental platform for **short stays and long-term home listings**. Sh
 
 The app is a working MVP, not a production-ready commercial platform. Most internal payment flows are simulated ledger entries. Razorpay checkout now has a provider-backed core for rent invoices and short stays (live keys only in the `prod` profile, test keys in lower environments); it has been exercised against a local provider stub, not a live merchant account. Refunds, signed webhooks, reconciliation and manual owner settlement are implemented, but a real-money pilot still needs provider approval, operational review and the release gates below. A sandbox Aadhaar-style eSign and e-stamp flow demonstrates the signing product, but it is **not legally binding** and must not be used with real parties.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Explore listings](docs/screenshots/explore.jpg) **Explore**: search Kerala homes and short stays by city, type and dates. | ![Owner dashboard](docs/screenshots/owner-dashboard.png) **Owner dashboard**: rent roll, collections, overdue rent, bills and deposits held. |
+| ![Agreements](docs/screenshots/agreements.png) **Agreements**: 11-month terms with the Kerala stamp duty worked out as you type. | ![Deposits and inspections](docs/screenshots/deposits.png) **Deposits**: deposit ledger plus move-in and move-out condition reports. |
+| ![Repairs](docs/screenshots/repairs.png) **Repairs**: requests with priorities, vendor, visit date and an update thread. | |
+
+Screenshots use the seeded demo data (`DEMO_DATA=true`).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user(["Owner / tenant browser"])
+  subgraph web["web: nginx + Angular 19"]
+    spa[Single-page app]
+  end
+  subgraph api["backend: Spring Boot 3, Java 21"]
+    rest["REST API /api/**"]
+    jobs["Scheduled jobs: rent invoices and reminders"]
+  end
+  subgraph py["insights: FastAPI, Python 3.12"]
+    analytics["Analytics and agreement PDFs /insights/**"]
+    notifier[Notifier worker]
+  end
+  db[("PostgreSQL 16 + PostGIS<br/>Flyway migrations")]
+  outbox[[notification_outbox]]
+  user --> spa
+  spa -- "/api" --> rest
+  spa -- "/insights" --> analytics
+  rest --> db
+  jobs --> db
+  analytics -- read-only --> db
+  rest -- queue emails and texts --> outbox
+  outbox --- db
+  notifier -- poll --> outbox
+  notifier --> smtp[SMTP email]
+  notifier --> twilio["Twilio SMS / WhatsApp"]
+  rest -. optional .-> s3[("S3 photos")]
+  rest -. test or live keys .-> razorpay[Razorpay]
+```
+
+- **One database, two services.** The Spring API owns writes and schema (Flyway). The FastAPI service reads the same database read-only and verifies the API's JWTs, so analytics and PDFs never need their own login.
+- **Outbox for every message.** Features never send email or texts directly: they insert a row with a dedupe key into `notification_outbox` in the same transaction, and the notifier worker delivers it. A failed send cannot roll back a payment, and a retried job cannot send the same reminder twice.
+- **Pure rule classes.** Money and state rules (`DepositRules`, `StampDuty`, `MaintenanceRules`, `RentReminderPlan`) have no database or Spring dependencies and are unit-tested directly; services wrap them with persistence and permissions.
+- **CI** (`.github/workflows/ci.yml`) runs the backend tests, the production frontend build, and the insights tests against a PostGIS service.
+
 ## What is implemented
 
 **Marketplace**
