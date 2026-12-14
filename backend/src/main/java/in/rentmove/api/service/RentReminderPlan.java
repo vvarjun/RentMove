@@ -102,6 +102,55 @@ public final class RentReminderPlan {
     "RENT:" + inv.id() + ":MANUAL:" + today);
  }
 
+ // ---------- SMS / WhatsApp ----------
+ /**
+  * A short phone message. {@code params} are the template variables, numbered as WhatsApp and
+  * DLT-registered SMS templates expect: 1 tenant's first name, 2 amount, 3 property, 4 due date,
+  * 5 days overdue (0 when not overdue). Register templates with that order (docs/DEPLOY.md).
+  */
+ public record ShortMessage(String kind, String text, java.util.Map<String, String> params) {}
+
+ public static ShortMessage shortMessage(Invoice inv, Step step) {
+  String amount = rupees(inv.balance()), prop = shortTitle(inv.propertyTitle()), due = date(inv.dueDate());
+  return switch (step.kind()) {
+   case DUE_SOON -> shortMsg("RENT_DUE_SOON", "RentMove: rent of " + amount + " for " + prop + " is due on " + due
+     + ". Pay on RentMove > Rent & bills.", inv, 0);
+   case DUE_TODAY -> shortMsg("RENT_DUE_TODAY", "RentMove: rent of " + amount + " for " + prop + " is due today, " + due
+     + ". Pay on RentMove > Rent & bills.", inv, 0);
+   case OVERDUE -> shortMsg("RENT_OVERDUE", "RentMove: rent of " + amount + " for " + prop + " was due " + due + ", now "
+     + plural(step.days(), "day") + " overdue. Please pay, or ask your owner to record it.", inv, step.days());
+  };
+ }
+
+ public static ShortMessage shortManual(Invoice inv, LocalDate today) {
+  long untilDue = ChronoUnit.DAYS.between(today, inv.dueDate());
+  String state = untilDue > 0 ? "is due on " + date(inv.dueDate()) : untilDue == 0 ? "is due today"
+    : "was due on " + date(inv.dueDate()) + " (" + plural(-untilDue, "day") + " overdue)";
+  return shortMsg("RENT_REMINDER_MANUAL", "RentMove: reminder from " + firstName(inv.ownerName()) + ": rent of "
+    + rupees(inv.balance()) + " for " + shortTitle(inv.propertyTitle()) + " " + state + ".", inv, Math.max(0, -untilDue));
+ }
+
+ private static ShortMessage shortMsg(String kind, String text, Invoice inv, long daysLate) {
+  var params = new java.util.LinkedHashMap<String, String>();
+  params.put("1", firstName(inv.tenantName()));
+  params.put("2", rupees(inv.balance()));
+  params.put("3", shortTitle(inv.propertyTitle()));
+  params.put("4", date(inv.dueDate()));
+  params.put("5", String.valueOf(daysLate));
+  return new ShortMessage(kind, text, java.util.Collections.unmodifiableMap(params));
+ }
+ static String shortTitle(String title) {
+  String t = title == null ? "" : title.trim().replaceAll("\\s+", " ");
+  if (t.length() <= 30) return t;
+  String cut = t.substring(0, 27);
+  int space = cut.lastIndexOf(' ');
+  return (space >= 15 ? cut.substring(0, space) : cut).trim() + "...";  // break at a word when one is close
+ }
+ static String firstName(String name) {
+  String n = name == null ? "" : name.trim();
+  return n.isEmpty() ? "there" : n.split("\\s+")[0];
+ }
+
  /** "Rs. 1,25,000.00": Indian digit grouping (lakh/crore), which java.text does not produce. */
  static String rupees(BigDecimal amount) {
   String plain = amount.setScale(2, RoundingMode.HALF_UP).abs().toPlainString();

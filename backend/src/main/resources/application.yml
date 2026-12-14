@@ -17,6 +17,12 @@ app:
   jwt-secret: ${JWT_SECRET:local-dev-secret-change-before-production-1234567890}
   cors-origin: ${CORS_ORIGIN:http://localhost:4200}
   upload-dir: ${UPLOAD_DIR:uploads}
+  photos:
+    # Leave PHOTOS_BUCKET empty to keep listing photos on local disk (upload-dir).
+    bucket: ${PHOTOS_BUCKET:}
+    region: ${PHOTOS_REGION:ap-south-1}
+    s3-endpoint: ${PHOTOS_S3_ENDPOINT:}
+    prefix: ${PHOTOS_PREFIX:photos/}
   demo-data: ${DEMO_DATA:false}
   razorpay-key-id: ${RAZORPAY_KEY_ID:}
   razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
@@ -49,6 +55,9 @@ app:
     lead-days: ${RENT_REMINDERS_LEAD_DAYS:3}
     overdue-every-days: ${RENT_REMINDERS_OVERDUE_EVERY_DAYS:7}
     max-overdue: ${RENT_REMINDERS_MAX_OVERDUE:3}
+    # Phone reminders also need the notifier configured (MESSAGING_MODE) and the user's opt-in.
+    sms-enabled: ${RENT_REMINDERS_SMS:false}
+    whatsapp-enabled: ${RENT_REMINDERS_WHATSAPP:false}
   billing:
     commission-free-percent: ${COMMISSION_FREE_PERCENT:5}
     commission-premium-percent: ${COMMISSION_PREMIUM_PERCENT:2}

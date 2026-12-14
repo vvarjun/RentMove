@@ -140,3 +140,53 @@ def test_other_states_get_no_kerala_figure():
     text, _ = text_of(build_agreement_pdf(data(state="Karnataka", city="Bengaluru")))
     assert "Rs. 500/-" not in text
     assert "rate in force in Karnataka" in text
+
+
+# ---------- stamp-paper layout ----------
+def _top_text_y(page) -> float:
+    """Highest baseline (in points from the bottom) of any text drawn on the page."""
+    ys = []
+    # Page position = text matrix x current transformation matrix (ReportLab platypus shifts the origin).
+    page.extract_text(visitor_text=lambda text, cm, tm, fd, fs:
+                      ys.append(tm[4] * cm[1] + tm[5] * cm[3] + cm[5]) if text.strip() else None)
+    return max(ys)
+
+
+def test_stamp_paper_leaves_the_top_of_page_one_blank():
+    from reportlab.lib.units import mm
+    pdf = build_agreement_pdf(data(), layout="stamp_paper")
+    reader = PdfReader(io.BytesIO(pdf))
+    height = float(reader.pages[0].mediabox.height)
+    assert round(height) == 842  # A4
+    # Nothing printed in the top 120 mm of page 1, where the stamp is.
+    assert _top_text_y(reader.pages[0]) < height - 120 * mm
+    # Later pages use the full sheet.
+    assert _top_text_y(reader.pages[1]) > height - 30 * mm
+
+
+def test_stamp_space_and_legal_paper_are_honoured():
+    from reportlab.lib.units import mm
+    reader = PdfReader(io.BytesIO(build_agreement_pdf(data(), layout="stamp_paper", paper="legal", stamp_space_mm=170)))
+    assert round(float(reader.pages[0].mediabox.height)) == 1008  # 14 inches
+    assert _top_text_y(reader.pages[0]) < 1008 - 170 * mm
+
+
+def test_stamp_paper_has_initials_on_every_page_and_no_draft_banner():
+    text, pages = text_of(build_agreement_pdf(data(), layout="stamp_paper"))
+    assert text.count("Owner's initials") == pages >= 2
+    assert "DRAFT FOR REVIEW" not in text
+    for needle in ["IN WITNESS WHEREOF", "WITNESS 1", "WITNESS 2", "Stamp duty of Rs. 500/-",
+                   "not a party to this Agreement", f"Page {pages} of {pages}"]:
+        assert needle in text, needle
+
+
+@pytest.mark.parametrize("kwargs, msg", [
+    (dict(layout="poster"), "layout"),
+    (dict(layout="stamp_paper", paper="A3"), "paper"),
+    (dict(layout="draft", paper="LEGAL"), "A4 only"),
+    (dict(layout="stamp_paper", stamp_space_mm=10), "between 60 and 200"),
+    (dict(layout="stamp_paper", stamp_space_mm=250), "between 60 and 200"),
+])
+def test_bad_layout_options_are_refused(kwargs, msg):
+    with pytest.raises(AgreementError, match=msg):
+        build_agreement_pdf(data(), **kwargs)

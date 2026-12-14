@@ -137,6 +137,10 @@ def test_agreement_pdf_for_participants_only(client):
         assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
         assert r.content.startswith(b"%PDF") and "no-store" in r.headers["cache-control"]
     stranger = token(email="stranger@example.com", roles=("OWNER",))
+    r = client.get("/insights/agreements/1/document.pdf?layout=stamp_paper&paper=LEGAL", headers=token())
+    assert r.status_code == 200 and "rent-agreement-stamp-paper-1.pdf" in r.headers["content-disposition"]
+    assert client.get("/insights/agreements/1/document.pdf?layout=stamp_paper&stamp_space_mm=5",
+                      headers=token()).status_code == 422
     assert client.get("/insights/agreements/1/document.pdf", headers=stranger).status_code == 404
     assert client.get("/insights/agreements/404/document.pdf", headers=token()).status_code == 404
     assert client.get("/insights/agreements/1/document.pdf").status_code == 401

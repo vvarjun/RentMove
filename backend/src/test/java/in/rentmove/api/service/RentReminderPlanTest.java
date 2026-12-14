@@ -114,4 +114,34 @@ class RentReminderPlanTest {
   assertTrue(manualEmail(big, due).dedupeKey().length() <= 120);
   assertTrue(emailsFor(big, on(15).orElseThrow()).stream().allMatch(e -> e.dedupeKey().length() <= 120));
  }
+ @Test void shortMessagesAreBriefAndCarryNumberedTemplateParams() {
+  Invoice longTitle = new Invoice(42, "RM-R-7-202701", "Spacious 3BHK villa with garden near Infopark Phase 2",
+    "Anu Thomas", "anu@example.test", "Rahul Nair", "rahul@example.test", due, new BigDecimal("125000"));
+  for (int day : new int[]{-2, 0, 1, 8}) {
+   ShortMessage m = shortMessage(longTitle, on(day).orElseThrow());
+   assertTrue(m.text().startsWith("RentMove: "), m.text());
+   assertTrue(m.text().length() <= 160, m.text().length() + ": " + m.text());
+   assertTrue(m.text().contains("Spacious 3BHK villa with..."), m.text());
+   assertEquals(java.util.List.of("1", "2", "3", "4", "5"), java.util.List.copyOf(m.params().keySet()));
+   assertEquals("Anu", m.params().get("1"));
+   assertEquals("Rs. 1,25,000.00", m.params().get("2"));
+   assertEquals("05 Jan 2027", m.params().get("4"));
+  }
+  assertEquals("RENT_DUE_SOON", shortMessage(longTitle, on(-2).orElseThrow()).kind());
+  ShortMessage late = shortMessage(longTitle, on(8).orElseThrow());
+  assertEquals("RENT_OVERDUE", late.kind());
+  assertEquals("8", late.params().get("5"));
+  assertTrue(late.text().contains("now 8 days overdue"));
+  assertEquals("0", shortMessage(longTitle, on(0).orElseThrow()).params().get("5"));
+ }
+
+ @Test void manualShortMessageNamesTheOwner() {
+  ShortMessage m = shortManual(inv, due.plusDays(3));
+  assertEquals("RENT_REMINDER_MANUAL", m.kind());
+  assertTrue(m.text().startsWith("RentMove: reminder from Rahul: rent of Rs. 1,25,000.00"), m.text());
+  assertTrue(m.text().contains("(3 days overdue)"));
+  assertTrue(m.text().length() <= 160);
+  assertEquals("3", m.params().get("5"));
+  assertEquals("0", shortManual(inv, due.minusDays(3)).params().get("5"));
+ }
 }

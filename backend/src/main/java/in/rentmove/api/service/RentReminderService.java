@@ -32,8 +32,11 @@ import java.util.Optional;
  private static final Logger log = LoggerFactory.getLogger(RentReminderService.class);
  private static final String INSERT = "INSERT INTO notification_outbox(kind,recipient_email,subject,body,dedupe_key) "
    + "VALUES (?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING";
+ private static final String INSERT_PHONE = "INSERT INTO notification_outbox(kind,channel,recipient_phone,subject,body,params,dedupe_key) "
+   + "VALUES (?,?,?,?,?,?::jsonb,?) ON CONFLICT (dedupe_key) DO NOTHING";
+ private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
- public record RunSummary(int agreements, int invoicesChecked, int emailsQueued, int failures) {}
+ public record RunSummary(int agreements, int invoicesChecked, int messagesQueued, int failures) {}
 
  private final AgreementRepository agreements;
  private final RentInvoiceRepository invoices;
@@ -43,6 +46,7 @@ import java.util.Optional;
  private final boolean enabled;
  private final ZoneId zone;
  private final RentReminderPlan.Settings settings;
+ private final boolean smsEnabled, whatsappEnabled;
 
  public RentReminderService(AgreementRepository agreements, RentInvoiceRepository invoices, BillingService billing,
                             JdbcTemplate jdbc, TransactionTemplate tx,
@@ -50,10 +54,13 @@ import java.util.Optional;
                             @Value("${app.reminders.zone:Asia/Kolkata}") String zone,
                             @Value("${app.reminders.lead-days:3}") int leadDays,
                             @Value("${app.reminders.overdue-every-days:7}") int overdueEveryDays,
-                            @Value("${app.reminders.max-overdue:3}") int maxOverdue) {
+                            @Value("${app.reminders.max-overdue:3}") int maxOverdue,
+                            @Value("${app.reminders.sms-enabled:false}") boolean smsEnabled,
+                            @Value("${app.reminders.whatsapp-enabled:false}") boolean whatsappEnabled) {
   this.agreements = agreements; this.invoices = invoices; this.billing = billing; this.jdbc = jdbc; this.tx = tx;
   this.enabled = enabled; this.zone = ZoneId.of(zone);
   this.settings = new RentReminderPlan.Settings(leadDays, overdueEveryDays, maxOverdue);
+  this.smsEnabled = smsEnabled; this.whatsappEnabled = whatsappEnabled;
  }
 
  public LocalDate today() { return LocalDate.now(zone); }
@@ -62,8 +69,8 @@ import java.util.Optional;
  public void scheduledRun() {
   if (!enabled) return;
   RunSummary s = run(today());
-  log.info("Rent reminders: {} agreements, {} open invoices checked, {} emails queued, {} failures",
-    s.agreements(), s.invoicesChecked(), s.emailsQueued(), s.failures());
+  log.info("Rent reminders: {} agreements, {} open invoices checked, {} messages queued, {} failures",
+    s.agreements(), s.invoicesChecked(), s.messagesQueued(), s.failures());
  }
 
  /** One pass for the given day. Not @Transactional on purpose: each step commits on its own. */
@@ -85,7 +92,9 @@ import java.util.Optional;
    try {
     Integer n = tx.execute(s -> {
      int sent = 0;
-     for (RentReminderPlan.Email e : RentReminderPlan.emailsFor(planInvoice(inv), step.get())) if (queue(e)) sent++;
+     RentReminderPlan.Invoice pi = planInvoice(inv);
+     for (RentReminderPlan.Email e : RentReminderPlan.emailsFor(pi, step.get())) if (queue(e)) sent++;
+     sent += queuePhone(inv.tenant, RentReminderPlan.shortMessage(pi, step.get()), "RENT:" + inv.id + ":" + step.get().keySuffix());
      if (sent > 0) jdbc.update("UPDATE rent_invoices SET last_reminder_at = now() WHERE id = ?", inv.id);
      return sent;
     });
@@ -104,8 +113,11 @@ import java.util.Optional;
   if (!inv.owner.id.equals(actor.id)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner can send a rent reminder");
   if (inv.status == RentInvoice.Status.VOID || balance(inv).signum() <= 0)
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This invoice has nothing left to pay");
-  if (!queue(RentReminderPlan.manualEmail(planInvoice(inv), today())))
+  RentReminderPlan.Invoice pi = planInvoice(inv);
+  RentReminderPlan.Email email = RentReminderPlan.manualEmail(pi, today());
+  if (!queue(email))
    throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "A reminder for this invoice was already sent today");
+  queuePhone(inv.tenant, RentReminderPlan.shortManual(pi, today()), email.dedupeKey());
   inv.lastReminderAt = java.time.Instant.now();
   invoices.save(inv);
   return billing.invoiceView(inv);
@@ -123,6 +135,21 @@ import java.util.Optional;
  private boolean queue(RentReminderPlan.Email e) {
   if (e.to() == null || e.to().isBlank()) return false;
   return jdbc.update(INSERT, e.kind(), cut(e.to(), 200), cut(e.subject(), 200), e.body(), cut(e.dedupeKey(), 120)) == 1;
+ }
+
+ /** SMS and/or WhatsApp copies for a tenant who opted in, when this deployment sends that channel. */
+ private int queuePhone(AppUser tenant, RentReminderPlan.ShortMessage m, String baseKey) {
+  if (tenant.phone == null || tenant.phone.isBlank()) return 0;
+  int n = 0;
+  if (smsEnabled && tenant.smsReminders && queuePhone("SMS", tenant.phone, m, baseKey + ":SMS")) n++;
+  if (whatsappEnabled && tenant.whatsappReminders && queuePhone("WHATSAPP", tenant.phone, m, baseKey + ":WA")) n++;
+  return n;
+ }
+ private boolean queuePhone(String channel, String phone, RentReminderPlan.ShortMessage m, String key) {
+  String params;
+  try { params = JSON.writeValueAsString(m.params()); }
+  catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
+  return jdbc.update(INSERT_PHONE, m.kind(), channel, phone, m.kind(), m.text(), params, cut(key, 120)) == 1;
  }
 
  private static RentReminderPlan.Invoice planInvoice(RentInvoice inv) {

@@ -53,6 +53,17 @@ const api='/api';
    </ng-container>
    <ng-container *ngIf="modal==='settings'">
     <div class="settings-field"><label for="idleMinutes">Auto-logout after inactivity</label><div class="settings-row"><input id="idleMinutes" type="number" min="1" max="480" [(ngModel)]="idleMinutes"><span>minutes</span><button type="button" class="secondary" (click)="saveSettings()">Save</button></div><p class="muted">You'll see a warning 2 minutes before sign-out. Default: 30 minutes.</p></div>
+    <div class="settings-field" *ngIf="messaging">
+     <label for="mobile">Rent reminders by SMS or WhatsApp</label>
+     <p class="muted" *ngIf="!messaging.smsAvailable && !messaging.whatsappAvailable">Not available yet. Rent reminders are sent by email for now.</p>
+     <ng-container *ngIf="messaging.smsAvailable || messaging.whatsappAvailable">
+      <input id="mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210" [(ngModel)]="mobile" style="width:100%;max-width:240px;margin-bottom:6px">
+      <label *ngIf="messaging.smsAvailable" style="display:flex;gap:8px;align-items:center;font-weight:normal"><input type="checkbox" style="width:auto" [(ngModel)]="wantSms"> SMS</label>
+      <label *ngIf="messaging.whatsappAvailable" style="display:flex;gap:8px;align-items:center;font-weight:normal"><input type="checkbox" style="width:auto" [(ngModel)]="wantWhatsapp"> WhatsApp</label>
+      <p class="muted">By turning these on you agree that RentMove may send rent due and overdue reminders to this number. Turn them off here at any time. Email reminders continue either way.</p>
+      <button type="button" class="secondary" (click)="saveMessaging()">Save reminder settings</button>
+     </ng-container>
+    </div>
     <div class="detail-rows"><div><span>Showed as</span><strong>{{displayName}}</strong></div><div><span>Signed in with</span><strong>{{providerLabel}}</strong></div></div>
    </ng-container>
    <p class="notice" *ngIf="settingsNotice">{{settingsNotice}}</p>
@@ -72,7 +83,12 @@ export class AppComponent implements OnDestroy {
  private expire(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
  stay(){touch();this.showIdleWarning=false;}
  openAccount(){this.menuOpen=false;this.modal='account';this.settingsNotice='';}
- openSettings(){this.menuOpen=false;this.modal='settings';this.settingsNotice='';}
+ private http=inject(HttpClient);
+ messaging:{phone?:string;sms:boolean;whatsapp:boolean;smsAvailable:boolean;whatsappAvailable:boolean}|null=null;
+ mobile='';wantSms=false;wantWhatsapp=false;
+ openSettings(){this.menuOpen=false;this.modal='settings';this.settingsNotice='';if(getToken())this.loadMessaging();}
+ private loadMessaging(){this.http.get<any>('/api/account/messaging').subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;},error:()=>this.messaging=null});}
+ saveMessaging(){this.http.put<any>('/api/account/messaging',{phone:this.mobile,sms:this.wantSms,whatsapp:this.wantWhatsapp}).subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;this.settingsNotice=(m.sms||m.whatsapp)?`Saved. Rent reminders will also go to ${m.phone}.`:'Saved. Rent reminders will come by email only.';},error:e=>this.settingsNotice=e?.error?.detail||e?.error?.message||'Could not save reminder settings.'});}
  saveSettings(){const n=Math.min(480,Math.max(1,Number(this.idleMinutes)||30));localStorage.setItem('rentmove_idle_minutes',String(n));this.settingsNotice=`Saved. You'll be warned 2 minutes before ${n} minutes of inactivity.`;}
  logout(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.href='/';}
 }

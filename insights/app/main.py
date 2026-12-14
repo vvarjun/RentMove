@@ -145,8 +145,14 @@ def quality(property_id: int, request: Request, user: Principal = Depends(owner_
 
 
 @router.get("/agreements/{agreement_id}/document.pdf")
-def agreement_document(agreement_id: int, request: Request, user: Principal = Depends(current_user)):
-    """Draft 11-month rent agreement for the owner or tenant of this agreement (or an admin)."""
+def agreement_document(agreement_id: int, request: Request, user: Principal = Depends(current_user),
+                       layout: str = "draft", paper: str = "A4", stamp_space_mm: float | None = None):
+    """11-month rent agreement for the owner or tenant of this agreement (or an admin).
+
+    layout=draft (default) is the A4 review copy. layout=stamp_paper is laid out to print on
+    non-judicial stamp paper: paper=A4|LEGAL, and stamp_space_mm (60-200) is the blank space left at
+    the top of page 1 for the printed stamp.
+    """
     if not _settings(request).agreements_enabled:
         raise HTTPException(503, "Agreement generation is disabled in this environment")
     row = _repo(request).agreement_info(agreement_id)
@@ -162,11 +168,12 @@ def agreement_document(agreement_id: int, request: Request, user: Principal = De
             property_type=row["property_type"], locality=row["locality"], city=row["city"], state=row["state"],
             area_sqft=row["area_sqft"], start_date=row["start_date"], end_date=row["end_date"],
             rent_amount=row["rent_amount"], deposit_amount=row["deposit_amount"], billing_day=row["billing_day"],
-            owner_conditions=row["owner_conditions"], tenant_requests=row["tenant_requests"]))
+            owner_conditions=row["owner_conditions"], tenant_requests=row["tenant_requests"]),
+            layout=layout, paper=paper, stamp_space_mm=stamp_space_mm)
     except AgreementError as e:
         raise HTTPException(422, str(e))
     return Response(pdf, media_type="application/pdf", headers={
-        "Content-Disposition": f'attachment; filename="rent-agreement-draft-{agreement_id}.pdf"',
+        "Content-Disposition": f'attachment; filename="rent-agreement-{"stamp-paper" if layout == "stamp_paper" else "draft"}-{agreement_id}.pdf"',
         "Cache-Control": "private, no-store"})
 
 
