@@ -562,3 +562,15 @@ img.thumb{width:56px;height:56px;border:1px solid var(--line)}
 }
 .panel * + h3{margin-top:18px}
 .agreement-list + p,.agreement-list ~ .muted{margin-top:12px}
+
+/* Reports */
+.data .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.occupancy td.heat{font-size:13px;min-width:52px}
+.occupancy td.heat.dark{color:#fff}
+.forecast{display:grid;gap:8px}
+.forecast-row{display:grid;grid-template-columns:64px 1fr 170px;gap:12px;align-items:center;font-size:14px}
+.forecast-month{color:var(--muted)}
+.forecast-track{height:14px;background:var(--line);border-radius:3px;overflow:hidden}
+.forecast-bar{display:block;height:100%;background:var(--accent);border-radius:3px}
+.forecast-value{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.forecast-row{grid-template-columns:52px 1fr 110px}}
