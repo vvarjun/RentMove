@@ -1,16 +1,40 @@
-# Planned roadmap (not yet implemented)
+# Roadmap
 
-The rental-ops MVP now covers agreements, rent invoicing, payments/manual collection, mock auto-debit, utility bills, commission, Premium subscription and owner/tenant dashboards. Next:
+## What is built
 
-1. **Real payments** — provider-backed checkout, signed webhooks, full/50% refunds, reconciliation and manual owner settlement are implemented behind a strict live-key gate and passed a fake-provider regression. Still required for launch: live merchant approval and webhook validation, UPI AutoPay/eNACH mandate lifecycle, automated marketplace settlement, disputes, and independent financial/security review. See [PILOT-PLAN.md](PILOT-PLAN.md).
-2. **Legally robust contracts (deferred)** — long-term listings are advertising/enquiry-only in the pilot and all agreement writes are disabled in `prod`. Versioned agreement PDFs and a sandbox eSign/e-stamp flow remain in the codebase for a later release, but a licensed eSign ASP, real e-stamp purchase, KYC/identity verification and legal review are still required. See [Production eSign and eStamp](#production-esign-and-estamp) below.
-3. **Deposits & inspections** — the ledger is shipped: deposit receipt, move-in/move-out condition reports with photos, deductions (including unpaid rent and bills), settlement proposal, tenant accept/dispute, and refund with a 30-day due date. Next: real escrow through a regulated partner, an overdue-refund reminder, private (signed-URL) inspection photos and a PDF of the inspection to attach to the agreement.
-4. **Owner automation** — email rent reminders are shipped (daily job, per-tenancy switch, manual "Send reminder"), with optional SMS/WhatsApp copies through Twilio (needs DLT registration and WhatsApp templates). Next: auto-invoice scheduling, late-fee rules, renewal offers and notice-period tracking.
-5. **Premium analytics** — first version shipped: six-month rent/stay revenue trend, per-property outlook and per-stay payout statements, plus priority placement and a Premium host badge. Next: forecasts, occupancy history and exportable statements.
-6. **Compliance** — Kerala stamp duty guidance is shipped (₹500 flat under one year, bands above it). Next: GST-ready invoices, TDS handling, accounting exports, and a registration fee estimate once the Registration Department's current fee table is confirmed.
-7. **Maintenance & communication** — repair requests are shipped (photos, priorities, owner start/resolve with vendor and cost, tenant confirm or reopen, update thread, emails). Next: in-app notifications, a reminder when a request passes its response target, vendor directory and a document vault.
-8. **Marketplace depth** — S3 photo storage is built (`PHOTOS_BUCKET`); still to do: image resizing and malware scanning, PostGIS radius search, saved searches, moderation, verification badges, short-stay availability calendar.
-9. **Security & scale** — refresh tokens, rate limiting, audit logs, stricter CORS, automated tests, observability and cloud deployment.
+- **Marketplace:** listings with photos (local disk or S3 via `PHOTOS_BUCKET`), search by city, type and dates, an owner availability calendar with short-stay holds, enquiries and messaging, admin moderation, and a Premium host badge with priority placement.
+- **Tenancy operations:** 11-month agreements with a stamp-paper PDF and a sandbox eSign/e-stamp flow, rent invoices and payments, utility bills, commission and owner/tenant dashboards.
+- **Payments:** Razorpay checkout, signed webhooks, refunds and reconciliation behind a live-key gate, plus a simulated mode for demos.
+- **Deposits and inspections:** deposit receipt, move-in and move-out condition reports with photos, deductions (including unpaid rent and bills), settlement proposal, tenant accept or dispute, and a refund due 30 days after the tenancy ends.
+- **Automation:** a daily job that creates upcoming rent invoices and sends email rent reminders, with optional SMS and WhatsApp copies through Twilio.
+- **Repairs:** requests with photos, priorities and response targets, owner start and resolve with vendor and cost, tenant confirm or reopen, an update thread and email notices.
+- **Compliance:** Kerala stamp duty estimates (Schedule No. 33 as substituted from 1 April 2024).
+- **Insights:** a FastAPI service for price and occupancy estimates and listing-quality checks, and Premium analytics (six-month collections trend, per-property outlook and payout statements).
+- **Engineering:** CI runs the backend tests, the frontend build, the insights tests against PostgreSQL and builds the Docker images. A staging deployment guide is in [DEPLOY.md](DEPLOY.md). Uploads are fully decoded and size-checked before they are stored. CORS is limited to one configured origin.
+
+## Next
+
+Work that can be built without outside providers:
+
+1. **Deposits:** a reminder when a refund passes its due date, a PDF of each inspection to attach to the agreement, and private (signed-URL) inspection photos.
+2. **Owner automation:** invoice generation for tenancies with reminders switched off (today those invoices are created when the rent page is opened), late-fee rules, renewal offers and notice-period tracking.
+3. **Analytics:** occupancy history, forecasts, and statements exportable as CSV or PDF.
+4. **Repairs and communication:** a reminder when a request passes its response target, in-app notifications, a vendor directory and a document vault.
+5. **Compliance:** GST-ready invoices, TDS handling and an accounting export.
+6. **Marketplace:** image resizing, PostGIS radius search, saved searches and verified-owner badges.
+7. **Security and operations:** refresh tokens, rate limiting on sign-in and uploads, an audit log of money and agreement changes, and metrics and tracing.
+
+## Needs providers, credentials or legal review
+
+These cannot be finished in code alone:
+
+- **Live payments:** merchant approval and live webhook validation, the UPI AutoPay/eNACH mandate lifecycle, automated marketplace settlement, disputes, and an independent financial and security review. See [PILOT-PLAN.md](PILOT-PLAN.md).
+- **Agreements:** long-term listings are enquiry-only in the pilot and agreement writes are disabled in `prod`. Executing agreements for real needs a licensed eSign provider, real e-stamp purchase, identity verification and legal review. See [Production eSign and eStamp](#production-esign-and-estamp) below.
+- **Deposit escrow:** needs a regulated partner.
+- **Registration fee estimate:** waits until the Registration Department's current fee table is confirmed.
+- **Upload malware scanning:** needs a scanning service.
+- **SMS and WhatsApp:** need DLT registration and approved WhatsApp templates.
+- **Production deployment:** see the gates in [PRODUCTION-GROUNDWORK.md](PRODUCTION-GROUNDWORK.md).
 
 ## Production eSign and eStamp
 
