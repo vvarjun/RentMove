@@ -168,6 +168,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     "Thanks for flagging it. A waterproofing contractor will check the outer wall.",
     "Joseph Waterproofing","+91 98470 12345",today.plusDays(2),null,null));
 
+  // An individual landlord: PAN on file (tenants need it for TDS and HRA), not GST-registered.
+  jdbc.update("insert into tax_profiles(user_id,legal_name,pan) values (?,?,?)",owner.id,"Meera Nair","ABCPN1234F");
   // The owner's saved tradespeople; the waterproofing contractor is already on the leak above.
   jdbc.update("insert into vendors(owner_id,name,trade,phone,area,notes) values (?,?,?,?,?,?),(?,?,?,?,?,?)",
     owner.id,"Joseph Waterproofing","LEAK_DAMP","+91 98470 12345","Kakkanad","Terrace and wall waterproofing; 1-year guarantee",

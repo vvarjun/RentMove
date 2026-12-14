@@ -597,3 +597,5 @@ img.thumb{width:56px;height:56px;border:1px solid var(--line)}
 .doc-upload label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
 .doc-upload input[type=file]{padding:6px 0;border:0;background:none}
 .danger-text{color:var(--bad)}
+.tds-card{padding:14px 0;border-top:1px solid var(--line)}
+.tds-card:first-of-type{border-top:0;padding-top:0}

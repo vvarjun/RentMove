@@ -232,7 +232,7 @@ public class ReportService {
   return lines.stream().map(f).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
  }
  private static String capital(String s) { s = s.replace('_', ' ').toLowerCase(Locale.ROOT); return Character.toUpperCase(s.charAt(0)) + s.substring(1); }
- private static String method(String m) {
+ public static String method(String m) {
   return switch (m) { case "UPI" -> "UPI"; case "NETBANKING" -> "net banking"; case "AUTO_DEBIT" -> "auto-debit"; case "MOCK" -> "test payment";
    default -> m.replace('_', ' ').toLowerCase(Locale.ROOT); };
  }

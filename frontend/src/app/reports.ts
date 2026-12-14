@@ -18,6 +18,11 @@ const firstMonthWithData = (o: { months: string[]; portfolio: (number | null)[] 
   return i < 0 ? o.months.length - 6 : Math.min(i, o.months.length - 6);
 };
 
+interface Fee { date?: string; description: string; reference?: string; gross: number; taxable: number; cgst: number; sgst: number; igst: number }
+interface Profile { legalName?: string; pan?: string; gstin?: string }
+interface OwnerTax { fy: number; label: string; profile: Profile; fees: Fee[]; total: Fee; rent: { propertyId: number; propertyTitle: string; propertyType: string; note: string }[]; note: string }
+interface Tds { applies: boolean; ratePercent: number; amount: number; deductionMonth?: string; form26qcDue?: string; form16cDue?: string; reason: string }
+interface TenantTax { fy: number; label: string; note: string; tenancies: { agreementId: number; propertyTitle: string; landlord: string; landlordPan?: string; monthlyRent: number; rentInYear: number; tds: Tds }[] }
 interface Cell { occupiedDays: number; countedDays: number; percent: number | null }
 interface OccupancyReport { months: string[]; properties: { propertyId: number; title: string; city: string; months: Cell[]; average: number | null }[]; portfolio: (number | null)[]; note: string }
 interface ForecastReport {
@@ -104,6 +109,56 @@ interface Statement { from: string; to: string; lines: Line[]; billed: number; m
    </ng-container>
   </ng-container>
  </section>
+
+ <section class="panel">
+  <div class="section-head"><div><h2>Tax</h2><p class="muted">{{owner ? 'GST inside RentMove fees, GST status of your rent, and an accounting export for your books.' : 'TDS on rent under section 194-IB, worked out from your agreements.'}}</p></div>
+   <label>Financial year <select [(ngModel)]="fy" (ngModelChange)="loadTax()"><option *ngFor="let y of fyOptions" [ngValue]="y">FY {{y}}-{{(y+1)%100}}</option></select></label></div>
+
+  <ng-container *ngIf="owner">
+   <form class="doc-upload" style="border-top:0;padding-top:0;margin-top:0" (ngSubmit)="saveProfile()">
+    <label>Legal name <input [(ngModel)]="profile.legalName" name="ln" maxlength="160"></label>
+    <label>PAN <input [(ngModel)]="profile.pan" name="pan" maxlength="10" placeholder="ABCDE1234F" style="text-transform:uppercase"></label>
+    <label>GSTIN (if registered) <input [(ngModel)]="profile.gstin" name="gstin" maxlength="15" placeholder="32ABCDE1234F1Z5" style="text-transform:uppercase"></label>
+    <button type="submit" class="secondary">Save tax details</button>
+   </form>
+   <p class="muted"><small>Your PAN is shown only to your own tenants, who need it for TDS and for HRA claims above ₹1,00,000 a year.</small></p>
+   <ng-container *ngIf="ownerTax as t">
+    <h3>GST in RentMove fees, {{t.label}}</h3>
+    <p class="muted">{{t.note}}</p>
+    <table class="data" *ngIf="t.fees.length">
+     <thead><tr><th>Date</th><th>Fee</th><th class="num">Paid</th><th class="num">Taxable value</th><th class="num">CGST 9%</th><th class="num">SGST 9%</th><th class="num">IGST 18%</th></tr></thead>
+     <tbody><tr *ngFor="let f of t.fees"><td style="white-space:nowrap">{{f.date|date:'d MMM y'}}</td><td>{{f.description}}<small>{{f.reference}}</small></td>
+      <td class="num">₹{{f.gross|number:'1.2-2'}}</td><td class="num">₹{{f.taxable|number:'1.2-2'}}</td><td class="num">{{f.cgst?'₹'+(f.cgst|number:'1.2-2'):''}}</td>
+      <td class="num">{{f.sgst?'₹'+(f.sgst|number:'1.2-2'):''}}</td><td class="num">{{f.igst?'₹'+(f.igst|number:'1.2-2'):''}}</td></tr>
+      <tr><td></td><td><strong>Total</strong></td><td class="num"><strong>₹{{t.total.gross|number:'1.2-2'}}</strong></td><td class="num">₹{{t.total.taxable|number:'1.2-2'}}</td>
+       <td class="num">₹{{t.total.cgst|number:'1.2-2'}}</td><td class="num">₹{{t.total.sgst|number:'1.2-2'}}</td><td class="num">₹{{t.total.igst|number:'1.2-2'}}</td></tr></tbody>
+    </table>
+    <p class="muted" *ngIf="!t.fees.length">No RentMove fees paid in {{t.label}}.</p>
+    <h3>GST on your rent</h3>
+    <table class="data"><tbody><tr *ngFor="let r of t.rent"><td style="width:38%">{{r.propertyTitle}}</td><td>{{r.note}}</td></tr></tbody></table>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px">
+     <button class="secondary" (click)="downloadAccounts()">Download accounting export (CSV)</button>
+     <span class="muted"><small>Double-entry vouchers ({{from|date:'d MMM y'}} to {{to|date:'d MMM y'}}, the statement dates above) for Tally, Zoho Books or a spreadsheet.</small></span>
+    </div>
+   </ng-container>
+  </ng-container>
+
+  <ng-container *ngIf="!owner && tenantTax as t">
+   <p class="muted" *ngIf="!t.tenancies.length">No tenancies in {{t.label}}.</p>
+   <div *ngFor="let r of t.tenancies" class="tds-card">
+    <div class="section-head" style="margin-bottom:6px"><div><strong>{{r.propertyTitle}}</strong><p class="muted">Landlord {{r.landlord}} · PAN {{r.landlordPan || 'not given'}} · rent ₹{{r.monthlyRent|number:'1.0-0'}} a month</p></div>
+     <span class="chip" style="text-transform:none" [class.warn]="r.tds.applies">{{r.tds.applies ? 'TDS applies' : 'No TDS'}}</span></div>
+    <p style="margin:0">{{r.tds.reason}}</p>
+    <div class="stat-grid" *ngIf="r.tds.applies" style="margin-top:10px">
+     <div class="stat"><span>Deduct</span><strong>₹{{r.tds.amount|number:'1.0-0'}}</strong><small class="muted">{{r.tds.ratePercent}}% of ₹{{r.rentInYear|number:'1.0-0'}}</small></div>
+     <div class="stat"><span>From rent for</span><strong>{{r.tds.deductionMonth+'-01'|date:'MMM y'}}</strong></div>
+     <div class="stat"><span>Form 26QC by</span><strong>{{r.tds.form26qcDue|date:'d MMM y'}}</strong></div>
+     <div class="stat"><span>Form 16C to landlord by</span><strong>{{r.tds.form16cDue|date:'d MMM y'}}</strong></div>
+    </div>
+   </div>
+   <p class="muted"><small>{{t.note}}</small></p>
+  </ng-container>
+ </section>
 </main>`
 })
 export class ReportsComponent {
@@ -120,6 +175,25 @@ export class ReportsComponent {
       this.http.get<ForecastReport>(`${api}/forecast?months=6`).subscribe({ next: x => this.forecast = x, error: e => this.error = message(e, 'Could not load the forecast.') });
     }
     this.loadStatement();
+    this.loadTax();
+    if (this.owner) this.http.get<Profile>('/api/tax/profile').subscribe({ next: p => this.profile = { ...p }, error: () => {} });
+  }
+  // ---- tax
+  fy = (() => { const t = today(); const y = Number(t.slice(0, 4)); return Number(t.slice(5, 7)) >= 4 ? y : y - 1; })();
+  fyOptions = [this.fy, this.fy - 1, this.fy - 2];
+  profile: Profile = {}; ownerTax?: OwnerTax; tenantTax?: TenantTax;
+  loadTax() {
+    this.http.get<any>(`/api/tax/summary?fy=${this.fy}`).subscribe({
+      next: x => { if (this.owner) this.ownerTax = x; else this.tenantTax = x; }, error: e => this.error = message(e, 'Could not load tax details.')
+    });
+  }
+  saveProfile() {
+    this.http.put<Profile>('/api/tax/profile', this.profile).subscribe({
+      next: p => { this.profile = { ...p }; this.error = ''; this.loadTax(); }, error: e => this.error = message(e, 'Could not save tax details.')
+    });
+  }
+  downloadAccounts() {
+    downloadFile(this.http, `/api/tax/accounting.csv?${this.query()}`, `rentmove-accounts-${this.from}-to-${this.to}.csv`, m => this.error = m);
   }
   private query() { return `from=${this.from}&to=${this.to}`; }
   loadStatement() {
