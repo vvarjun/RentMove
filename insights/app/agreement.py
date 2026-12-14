@@ -1,4 +1,5 @@
-"""Generate a plain-English draft of an 11-month residential rent agreement as a PDF.
+"""Generate a plain-English 11-month residential rent agreement as a PDF: a review draft, or a copy
+laid out to print on non-judicial stamp paper (see build_agreement_pdf).
 
 This produces a DRAFT for the parties to review. It is not legal advice, is not on stamp paper and
 is not a legal instrument until the parties execute it properly. Clauses marked "default" are
@@ -19,11 +20,12 @@ from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, LEGAL
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
 
 MAX_TEXT = 2000
 DEFAULT_NOTICE_DAYS = 30
@@ -31,6 +33,14 @@ DEFAULT_DEPOSIT_REFUND_DAYS = 30
 # Stamp duty RentMove states for an 11-month Kerala rent agreement. Other states have their own rates,
 # so for them the draft names no figure. Confirm the current amount and any registration requirement.
 STAMP_DUTY_INR = Decimal("500")
+
+# Stamp-paper layout. Indian non-judicial stamp paper carries the printed stamp across the top of the
+# first sheet, so page 1 starts lower; later pages are plain sheets of the same size. Sizes are what
+# vendors commonly sell; measure the actual sheet and adjust the top space if the stamp is larger.
+PAPER_SIZES = {"A4": A4, "LEGAL": LEGAL}
+DEFAULT_STAMP_SPACE_MM = {"A4": 120, "LEGAL": 140}
+STAMP_SPACE_RANGE_MM = (60, 200)
+LAYOUTS = ("draft", "stamp_paper")
 
 
 class AgreementError(ValueError):
@@ -256,7 +266,7 @@ def _clauses(d: AgreementData) -> list[tuple[str, list[str]]]:
             f"discussion; failing that, the courts at {_clean(d.city, 'city')}, {_clean(d.state, 'state')} shall have "
             f"jurisdiction."]),
         ("RentMove's role", [
-            "RentMove is a technology platform that helped prepare this draft. It is not a party to this Agreement, "
+            "RentMove is a technology platform that helped prepare this document. It is not a party to this Agreement, "
             "does not give legal advice, and does not verify the parties, the Premises or any signature. Any "
             "sandbox e-signature shown on the platform is a demonstration and is not legally binding."]),
     ]
@@ -279,7 +289,8 @@ def _signature_block(st):
     return t
 
 
-def make_canvas(label: str):
+def make_canvas(label: str, initials: bool = False):
+    """Footer on every page: a label (draft) or initial lines for both parties (stamp paper), and page x of y."""
     class NumberedCanvas(canvas.Canvas):
         def __init__(self, *a, **k):
             super().__init__(*a, **k)
@@ -295,37 +306,81 @@ def make_canvas(label: str):
                 self.__dict__.update(state)
                 self.setFont("Helvetica", 8)
                 self.setFillColor(colors.HexColor("#666666"))
-                self.drawString(20 * mm, 11 * mm, label)
-                self.drawRightString(A4[0] - 20 * mm, 11 * mm, f"Page {self._pageNumber} of {total}")
+                width = self._pagesize[0]
+                if initials:
+                    self.drawString(20 * mm, 11 * mm, "Owner's initials: __________      Tenant's initials: __________")
+                    self.drawString(20 * mm, 7 * mm, label)
+                else:
+                    self.drawString(20 * mm, 11 * mm, label)
+                self.drawRightString(width - 20 * mm, 11 * mm, f"Page {self._pageNumber} of {total}")
                 super().showPage()
             super().save()
     return NumberedCanvas
 
 
-def build_agreement_pdf(d: AgreementData) -> bytes:
+def build_agreement_pdf(d: AgreementData, layout: str = "draft", paper: str = "A4",
+                        stamp_space_mm: float | None = None) -> bytes:
+    """Render the agreement.
+
+    layout "draft": a review copy with the DRAFT notice, on A4.
+    layout "stamp_paper": the same clauses laid out to print on non-judicial stamp paper. Page 1 leaves
+    the top `stamp_space_mm` blank for the printed stamp, every page has initial lines for both parties,
+    and the document ends with an attestation and witness block. It is still RentMove's template, so the
+    parties should have it reviewed before signing.
+    """
     validate(d)
+    if layout not in LAYOUTS:
+        raise AgreementError(f"layout must be one of {', '.join(LAYOUTS)}")
+    paper = (paper or "A4").upper()
+    if paper not in PAPER_SIZES:
+        raise AgreementError(f"paper must be one of {', '.join(PAPER_SIZES)}")
+    if layout == "draft" and paper != "A4":
+        raise AgreementError("the review draft is A4 only; choose the stamp-paper layout for other sizes")
+    stamp = layout == "stamp_paper"
+    space = float(stamp_space_mm if stamp_space_mm is not None else DEFAULT_STAMP_SPACE_MM[paper])
+    if stamp and not STAMP_SPACE_RANGE_MM[0] <= space <= STAMP_SPACE_RANGE_MM[1]:
+        raise AgreementError(f"stamp space must be between {STAMP_SPACE_RANGE_MM[0]} and {STAMP_SPACE_RANGE_MM[1]} mm")
+
     st = _styles()
-    story = [
-        Paragraph("RESIDENTIAL RENT AGREEMENT", st["title"]),
-        Paragraph("Fixed term of 11 months or less", st["sub"]),
-        Paragraph(f"Draft prepared {fmt_date(d.generated_on or dt.date.today())} · RentMove reference {d.agreement_id} "
-                  f"· status {escape(d.status)}", st["sub"]),
-        Spacer(1, 6),
-        Paragraph("<b>DRAFT FOR REVIEW. NOT LEGAL ADVICE.</b> This draft is not stamped, registered or signed. "
-                  "Stamp duty and registration rules depend on the state and the term, so confirm them with a licensed "
-                  "advocate or the sub-registrar before signing. Clauses marked <i>(Default)</i> are standard starting "
-                  "terms that the parties may change.", st["notice"]),
-    ]
+    story = [Paragraph("RESIDENTIAL RENT AGREEMENT", st["title"]),
+             Paragraph("Fixed term of 11 months or less", st["sub"])]
+    if stamp:
+        story += [Paragraph(f"RentMove reference {d.agreement_id}", st["sub"]), Spacer(1, 6)]
+    else:
+        story += [
+            Paragraph(f"Draft prepared {fmt_date(d.generated_on or dt.date.today())} · RentMove reference {d.agreement_id} "
+                      f"· status {escape(d.status)}", st["sub"]),
+            Spacer(1, 6),
+            Paragraph("<b>DRAFT FOR REVIEW. NOT LEGAL ADVICE.</b> This draft is not stamped, registered or signed. "
+                      "Stamp duty and registration rules depend on the state and the term, so confirm them with a licensed "
+                      "advocate or the sub-registrar before signing. Clauses marked <i>(Default)</i> are standard starting "
+                      "terms that the parties may change.", st["notice"]),
+        ]
     for i, (heading, paras) in enumerate(_clauses(d), start=1):
         story.append(Paragraph(f"{i}. {heading}", st["h"]))
         story.extend(Paragraph(p, st["body"]) for p in paras)
-    story += [Spacer(1, 10),
-              Paragraph("Signed by the parties on the date and at the place written below:", st["body"]),
+    closing = ("IN WITNESS WHEREOF the Owner and the Tenant have signed this Agreement, and initialled every page, "
+               "on the date and at the place written below, in the presence of the witnesses."
+               if stamp else "Signed by the parties on the date and at the place written below:")
+    story += [Spacer(1, 10), Paragraph(closing, st["body"]),
               Paragraph("Place: ______________________", st["body"]),
               KeepTogether([_signature_block(st)])]
 
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm,
-                            bottomMargin=20 * mm, title=f"Rent agreement draft {d.agreement_id}", author="RentMove")
-    doc.build(story, canvasmaker=make_canvas(f"RentMove draft agreement #{d.agreement_id} - not legal advice"))
+    title = f"Rent agreement {'for stamp paper' if stamp else 'draft'} {d.agreement_id}"
+    if not stamp:
+        doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm,
+                                bottomMargin=20 * mm, title=title, author="RentMove")
+        doc.build(story, canvasmaker=make_canvas(f"RentMove draft agreement #{d.agreement_id} - not legal advice"))
+        return buf.getvalue()
+
+    size = PAPER_SIZES[paper]
+    left, right, top, bottom = 20 * mm, 20 * mm, 18 * mm, 24 * mm  # bottom leaves room for the initials line
+    width = size[0] - left - right
+    first = Frame(left, bottom, width, size[1] - bottom - space * mm, id="below-stamp")
+    later = Frame(left, bottom, width, size[1] - bottom - top, id="full")
+    doc = BaseDocTemplate(buf, pagesize=size, title=title, author="RentMove",
+                          pageTemplates=[PageTemplate("first", [first], autoNextPageTemplate="later"),
+                                         PageTemplate("later", [later])])
+    doc.build(story, canvasmaker=make_canvas(f"RentMove reference {d.agreement_id}", initials=True))
     return buf.getvalue()
