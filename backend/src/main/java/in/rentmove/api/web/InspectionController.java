@@ -21,6 +21,11 @@ public class InspectionController {
  @PutMapping("/{id}") public InspectionService.View save(@PathVariable Long id, @Valid @RequestBody InspectionService.Save r, Authentication a) { return inspections.save(id, current(a), r); }
  @PostMapping("/{id}/submit") public InspectionService.View submit(@PathVariable Long id, Authentication a) { return inspections.submit(id, current(a)); }
  @PostMapping("/{id}/respond") public InspectionService.View respond(@PathVariable Long id, @Valid @RequestBody InspectionService.Respond r, Authentication a) { return inspections.respond(id, current(a), r); }
+ @GetMapping("/{id}/pdf") public org.springframework.http.ResponseEntity<byte[]> pdf(@PathVariable Long id, Authentication a) {
+  return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"inspection-" + id + ".pdf\"")
+    .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store").body(inspections.pdf(id, current(a)));
+ }
  @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void delete(@PathVariable Long id, Authentication a) { inspections.delete(id, current(a)); }
 
  private AppUser current(Authentication a) { return users.findByEmail(a.getName()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)); }

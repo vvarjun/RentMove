@@ -40,9 +40,11 @@ public class MaintenanceService {
  private final AgreementRepository agreements;
  private final MaintenanceRequestRepository requests;
  private final OutboxService outbox;
+ private final PrivatePhotos privatePhotos;
 
- public MaintenanceService(AgreementRepository agreements, MaintenanceRequestRepository requests, OutboxService outbox) {
-  this.agreements = agreements; this.requests = requests; this.outbox = outbox;
+ public MaintenanceService(AgreementRepository agreements, MaintenanceRequestRepository requests, OutboxService outbox,
+                           PrivatePhotos privatePhotos) {
+  this.agreements = agreements; this.requests = requests; this.outbox = outbox; this.privatePhotos = privatePhotos;
  }
 
  @Transactional public List<View> list(AppUser user) {
@@ -181,7 +183,7 @@ public class MaintenanceService {
   List<String> out = in == null ? List.of() : in;
   if (out.size() > MAX_PHOTOS) throw bad("At most " + MAX_PHOTOS + " photos");
   for (String p : out) if (!InspectionService.validPhoto(p)) throw bad("Photos must be uploaded through RentMove");
-  return out;
+  return out.stream().map(PrivatePhotos::canonical).toList();
  }
 
  private View view(MaintenanceRequest m, AppUser user) {
@@ -194,7 +196,7 @@ public class MaintenanceService {
   Instant created = m.createdAt == null ? now : m.createdAt;
   return new View(m.id, a.id, a.property.title, a.owner.name, a.tenant.name, actor.name(), m.raisedBy.name, raisedByMe,
     m.title, m.description, m.category.name(), m.priority.name(), m.status.name(),
-    m.photos == null ? List.of() : List.of(m.photos.split("\n")), m.vendorName, m.vendorPhone, m.visitOn, m.cost,
+    m.photos == null ? List.of() : privatePhotos.sign(List.of(m.photos.split("\n"))), m.vendorName, m.vendorPhone, m.visitOn, m.cost,
     m.costBorneBy == null ? null : m.costBorneBy.name(), created, MaintenanceRules.respondBy(created, m.priority),
     MaintenanceRules.overdue(m.status, created, m.priority, now), m.startedAt, m.resolvedAt, m.closedAt, allowed,
     m.updates.stream().map(u -> new UpdateView(u.id, u.author.name, u.author.id.equals(user.id), u.body,

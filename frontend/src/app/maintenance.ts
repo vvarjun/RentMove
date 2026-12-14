@@ -182,7 +182,7 @@ export class MaintenanceComponent {
     const input = ev.target as HTMLInputElement; const file = input.files?.[0]; input.value = '';
     if (!file) return;
     const data = new FormData(); data.append('file', file);
-    this.http.post<{ url: string }>(`${api}/uploads/images`, data).subscribe({
+    this.http.post<{ url: string }>(`${api}/uploads/images?private=true`, data).subscribe({
       next: r => { this.form.photos.push(r.url); this.error = ''; },
       error: this.fail('Could not upload the photo (JPG, PNG or WebP up to 8 MB).')
     });
