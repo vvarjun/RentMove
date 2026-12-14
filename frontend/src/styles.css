@@ -623,3 +623,8 @@ img.thumb{width:56px;height:56px;border:1px solid var(--line)}
 .admin-filter select{width:auto}
 table.data td input{max-width:220px;margin-right:6px}
 .table-scroll{overflow-x:auto}
+.audit-alert{display:block;margin-top:6px;color:var(--bad);font-weight:600}
+.audit-table td{vertical-align:top}
+.audit-table .nowrap{white-space:nowrap}
+.audit-table .audit-detail{max-width:360px;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+.audit-table tr.audit-problem td:first-child{box-shadow:inset 3px 0 0 var(--bad)}

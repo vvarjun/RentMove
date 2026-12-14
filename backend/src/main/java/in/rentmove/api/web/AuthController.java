@@ -1,15 +1,90 @@
 package in.rentmove.api.web;
-import in.rentmove.api.model.AppUser; import in.rentmove.api.repo.UserRepository;
-import jakarta.validation.Valid; import jakarta.validation.constraints.*; import org.springframework.http.*; import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.*; import org.springframework.security.oauth2.jose.jws.MacAlgorithm; import org.springframework.web.bind.annotation.*; import org.springframework.web.server.ResponseStatusException;
-import java.time.Instant; import java.time.temporal.ChronoUnit; import java.util.List;
+
+import in.rentmove.api.model.AppUser;
+import in.rentmove.api.repo.UserRepository;
+import in.rentmove.api.security.RateLimits;
+import in.rentmove.api.security.SessionTokens;
+import in.rentmove.api.service.AuditLog;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Password sign-in and sessions. Each response carries a 15-minute access token in the body and sets the refresh
+ * token as an HttpOnly cookie scoped to /api/auth; the browser calls /refresh when the access token expires.
+ */
 @RestController @RequestMapping("/api/auth") public class AuthController {
- private final UserRepository users; private final PasswordEncoder passwords; private final JwtEncoder jwt;
- public AuthController(UserRepository users,PasswordEncoder passwords,JwtEncoder jwt){this.users=users;this.passwords=passwords;this.jwt=jwt;}
- public record Register(@NotBlank String name,@Email @NotBlank String email,@NotBlank @Size(min=8,max=72) String password,@NotNull AppUser.Role role){}
- public record Login(@Email @NotBlank String email,@NotBlank @Size(max=72) String password){}
- public record Token(String token,String name,String role){}
- @PostMapping("/register") public Token register(@Valid @RequestBody Register r){if(r.role()==AppUser.Role.ADMIN)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Admin signup disabled");if(users.existsByEmail(r.email().toLowerCase()))throw new ResponseStatusException(HttpStatus.CONFLICT,"Email already registered");AppUser u=new AppUser();u.name=r.name();u.email=r.email().toLowerCase();u.passwordHash=passwords.encode(r.password());u.role=r.role();return token(users.save(u));}
- @PostMapping("/login") public Token login(@Valid @RequestBody Login r){AppUser u=users.findByEmail(r.email().toLowerCase()).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid credentials"));if(!passwords.matches(r.password(),u.passwordHash))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid credentials");return token(u);}
- private Token token(AppUser u){Instant now=Instant.now();JwtClaimsSet claims=JwtClaimsSet.builder().issuer("rentmove").issuedAt(now).expiresAt(now.plus(8,ChronoUnit.HOURS)).subject(u.email).claim("roles",List.of(u.role.name())).build();JwsHeader header=JwsHeader.with(MacAlgorithm.HS256).build();return new Token(jwt.encode(JwtEncoderParameters.from(header,claims)).getTokenValue(),u.name,u.role.name());}
+ public record Register(@NotBlank @Size(max = 120) String name, @Email @NotBlank String email, @NotBlank @Size(min = 8, max = 72) String password, @NotNull AppUser.Role role) {}
+ public record Login(@Email @NotBlank String email, @NotBlank @Size(max = 72) String password) {}
+ public record Token(String token, String name, String role, String email, String provider) {}
+
+ private final UserRepository users; private final PasswordEncoder passwords; private final SessionTokens sessions;
+ private final RateLimits limits; private final AuditLog audit; private final MeterRegistry meters;
+ /** Compared against when the email is unknown, so a wrong email takes as long as a wrong password. */
+ private final String dummyHash;
+
+ public AuthController(UserRepository users, PasswordEncoder passwords, SessionTokens sessions, RateLimits limits, AuditLog audit, MeterRegistry meters) {
+  this.users = users; this.passwords = passwords; this.sessions = sessions; this.limits = limits; this.audit = audit; this.meters = meters;
+  this.dummyHash = passwords.encode("not-a-real-password-" + System.nanoTime());
+ }
+
+ @PostMapping("/register") public ResponseEntity<Token> register(@Valid @RequestBody Register r) {
+  if (r.role() == AppUser.Role.ADMIN) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Admin signup disabled");
+  String email = r.email().toLowerCase(Locale.ROOT);
+  if (users.existsByEmail(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+  AppUser u = new AppUser(); u.name = r.name().trim(); u.email = email; u.passwordHash = passwords.encode(r.password()); u.role = r.role();
+  u = users.save(u);
+  audit.record("auth.register", u.id, u.email, "user", String.valueOf(u.id), "Signed up as " + u.role);
+  return signedIn(u, "PASSWORD");
+ }
+
+ @PostMapping("/login") public ResponseEntity<Token> login(@Valid @RequestBody Login r) {
+  String email = r.email().toLowerCase(Locale.ROOT);
+  // Guesses against one account are limited however many addresses they come from.
+  long wait = limits.check(RateLimits.LOGIN_ACCOUNT, email);
+  if (wait > 0) {
+   audit.record("auth.rate_limited", null, email, "rule", RateLimits.LOGIN_ACCOUNT.name(), "Too many sign-in attempts for this account");
+   throw new RateLimits.Limited(wait);
+  }
+  Optional<AppUser> found = users.findByEmail(email);
+  boolean ok = passwords.matches(r.password(), found.map(u -> u.passwordHash).orElse(dummyHash)) && found.isPresent();
+  meters.counter("rentmove.auth.logins", "outcome", ok ? "success" : "failure").increment();
+  if (!ok) {
+   audit.record("auth.login_failed", null, email, found.isPresent() ? "user" : null, found.map(u -> String.valueOf(u.id)).orElse(null),
+     found.isPresent() ? "Wrong password" : "No account with this email");
+   throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+  }
+  AppUser u = found.get();
+  audit.record("auth.login", u.id, u.email, "user", String.valueOf(u.id), null);
+  return signedIn(u, "PASSWORD");
+ }
+
+ /** Rotates the refresh cookie and returns a new access token. */
+ @PostMapping("/refresh") public ResponseEntity<Token> refresh(@CookieValue(name = SessionTokens.COOKIE, required = false) String cookie) {
+  return sessions.refresh(cookie).map(r -> ResponseEntity.ok()
+     .header(HttpHeaders.SET_COOKIE, sessions.cookie(r.issued().refreshToken()).toString())
+     .body(new Token(r.issued().accessToken(), r.user().name, r.user().role.name(), r.user().email, r.provider())))
+   .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.SET_COOKIE, sessions.clearCookie().toString()).build());
+ }
+
+ @PostMapping("/logout") public ResponseEntity<Void> logout(@CookieValue(name = SessionTokens.COOKIE, required = false) String cookie) {
+  sessions.revoke(cookie).ifPresent(id -> audit.record("auth.logout", id, null, "user", String.valueOf(id), null));
+  return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, sessions.clearCookie().toString()).build();
+ }
+
+ /** Used by Google sign-in too, so both kinds of session behave the same. */
+ ResponseEntity<Token> signedIn(AppUser u, String provider) {
+  SessionTokens.Issued t = sessions.start(u, provider);
+  return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, sessions.cookie(t.refreshToken()).toString())
+    .body(new Token(t.accessToken(), u.name, u.role.name(), u.email, provider));
+ }
 }

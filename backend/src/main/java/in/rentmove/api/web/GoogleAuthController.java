@@ -27,22 +27,21 @@ import java.util.UUID;
 /** Google Sign-In. Real ID tokens are verified with Google when a Client ID is configured;
  *  a clearly labelled demo fallback exists only in non-production profiles. */
 @RestController @RequestMapping("/api/auth") public class GoogleAuthController {
- private final UserRepository users; private final PasswordEncoder passwords; private final JwtEncoder jwt; private final Environment environment;
+ private final UserRepository users; private final PasswordEncoder passwords; private final AuthController auth; private final in.rentmove.api.service.AuditLog audit; private final Environment environment;
  @Value("${app.google-client-id:}") private String clientId;
  @Value("${app.google-demo-enabled:false}") private boolean demoEnabled;
- public GoogleAuthController(UserRepository users,PasswordEncoder passwords,JwtEncoder jwt,Environment environment){
-  this.users=users;this.passwords=passwords;this.jwt=jwt;this.environment=environment;
+ public GoogleAuthController(UserRepository users,PasswordEncoder passwords,AuthController auth,in.rentmove.api.service.AuditLog audit,Environment environment){
+  this.users=users;this.passwords=passwords;this.auth=auth;this.audit=audit;this.environment=environment;
  }
  public record GoogleConfig(String clientId,boolean enabled,boolean demoEnabled){}
  public record GoogleLogin(String credential,String email,String name,String role){}
- public record Token(String token,String name,String role,String email,String provider){}
 
  @GetMapping("/google/config") public GoogleConfig config(){
   return new GoogleConfig(clientId.isBlank()?"":clientId,!clientId.isBlank(),demoEnabled&&!isProd());
  }
  private boolean isProd(){for(String p:environment.getActiveProfiles())if("prod".equals(p))return true;return false;}
 
- @PostMapping("/google") public Token google(@RequestBody GoogleLogin r){
+ @PostMapping("/google") public org.springframework.http.ResponseEntity<AuthController.Token> google(@RequestBody GoogleLogin r){
   String email,name;
   if(!clientId.isBlank()){
    if(r.credential()==null||r.credential().isBlank())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Google credential is required");
@@ -66,10 +65,8 @@ import java.util.UUID;
    }
    return users.save(u);
   });
-  Instant now=Instant.now();
-  JwtClaimsSet claims=JwtClaimsSet.builder().issuer("rentmove").issuedAt(now).expiresAt(now.plus(8,ChronoUnit.HOURS)).subject(user.email).claim("roles",List.of(user.role.name())).build();
-  String token=jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
-  return new Token(token,user.name,user.role.name(),user.email,"GOOGLE");
+  audit.record("auth.login",user.id,user.email,"user",String.valueOf(user.id),"Google sign-in");
+  return auth.signedIn(user,"GOOGLE");
  }
 
  private java.util.Map<String,Object> verify(String idToken){

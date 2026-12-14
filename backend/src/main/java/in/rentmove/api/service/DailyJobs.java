@@ -24,11 +24,12 @@ public class DailyJobs {
  private final TenancyService tenancies;
  private final MaintenanceService maintenance;
  private final SavedSearchService savedSearches;
+ private final in.rentmove.api.security.SessionTokens sessions;
 
  public DailyJobs(@Value("${app.jobs.enabled:true}") boolean enabled, DepositService deposits, TenancyService tenancies,
-                  MaintenanceService maintenance, SavedSearchService savedSearches) {
+                  MaintenanceService maintenance, SavedSearchService savedSearches, in.rentmove.api.security.SessionTokens sessions) {
   this.enabled = enabled; this.deposits = deposits; this.tenancies = tenancies; this.maintenance = maintenance;
-  this.savedSearches = savedSearches;
+  this.savedSearches = savedSearches; this.sessions = sessions;
  }
 
  @Scheduled(cron = "${app.jobs.cron:0 30 9 * * *}", zone = "Asia/Kolkata")
@@ -47,6 +48,7 @@ public class DailyJobs {
   step(done, "repairReminders", today, d -> maintenance.remindOverdue(d.equals(DepositService.today()) ? java.time.Instant.now()
     : d.atTime(23, 59).atZone(DepositRules.INDIA).toInstant()));
   step(done, "savedSearchAlerts", today, savedSearches::sendAlerts);
+  step(done, "expiredSessions", today, d -> sessions.prune());
   return done;
  }
 

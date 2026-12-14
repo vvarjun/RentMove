@@ -18,7 +18,9 @@ import java.time.Instant;
   HttpStatus status=HttpStatus.resolve(ex.getStatusCode().value());
   if(status==null)status=HttpStatus.BAD_REQUEST;
   String detail=ex.getReason()==null?status.getReasonPhrase():ex.getReason();
-  return body(status,detail,request);
+  ResponseEntity<ApiError> r=body(status,detail,request);
+  // Keep headers such as Retry-After (rate limits) that the exception carries.
+  return ex.getHeaders().isEmpty()?r:ResponseEntity.status(r.getStatusCode()).headers(ex.getHeaders()).body(r.getBody());
  }
 
  @ExceptionHandler(MethodArgumentNotValidException.class)

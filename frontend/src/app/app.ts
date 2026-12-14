@@ -1,8 +1,8 @@
 import { Component, inject, signal, NgZone, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
-import { firstValueFrom, timeout } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { firstValueFrom, timeout, catchError, from, switchMap, throwError } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet, ActivatedRoute, Routes } from '@angular/router';
 import { RentalsComponent, InvoicesComponent, BillsComponent, PaymentsComponent, PremiumComponent, Agreement, Invoice, Bill } from './rental';
 import { VerifyComponent } from './verify';
@@ -12,7 +12,7 @@ import { DepositsComponent } from './deposits';
 import { ReportsComponent } from './reports';
 import { DocumentsComponent } from './documents';
 import { MaintenanceComponent } from './maintenance';
-import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, touch, startSessionWatch, idleLimitMs } from './session';
+import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, endSession, refreshSession, touch, startSessionWatch, idleLimitMs } from './session';
 declare const Razorpay:any;
 /** A listing photo's 480px thumbnail when RentMove stores it; Unsplash photos are asked for at card size. */
 export function thumbUrl(url:string):string{
@@ -26,7 +26,17 @@ export const authInterceptor:HttpInterceptorFn=(req,next)=>{
  const path=req.url.split('?')[0];
  const publicRequest=path.startsWith('/api/auth/')||(req.method==='GET'&&(path==='/api/properties'||/^\/api\/properties\/\d+$/.test(path)||path.startsWith('/api/verify/')));
  const t=getToken();
- return next(t&&!publicRequest?req.clone({setHeaders:{Authorization:`Bearer ${t}`}}):req);
+ if(!t||publicRequest)return next(req);
+ const withToken=(token:string)=>req.clone({setHeaders:{Authorization:`Bearer ${token}`}});
+ // Access tokens last 15 minutes. On a 401, get a new one with the refresh cookie and retry once.
+ return next(withToken(t)).pipe(catchError((e:HttpErrorResponse)=>{
+  if(e.status!==401)return throwError(()=>e);
+  return from(refreshSession()).pipe(switchMap(fresh=>{
+   if(fresh)return next(withToken(fresh));
+   clearSession();location.assign('/login?reason=expired');
+   return throwError(()=>e);
+  }));
+ }));
 };
 const api='/api';
 @Component({selector:'app-root',standalone:true,imports:[RouterLink,RouterLinkActive,RouterOutlet,CommonModule,FormsModule],template:`
@@ -49,7 +59,7 @@ const api='/api';
    <span class="account-avatar">{{initials}}</span><span class="account-name">{{displayName}}</span><span class="account-caret" aria-hidden="true">⌄</span>
   </button>
   <div class="account-dropdown" *ngIf="menuOpen" role="menu">
-   <div class="account-dropdown-head"><span class="account-avatar large">{{initials}}</span><div><strong>{{displayName}}</strong><small>{{userEmail}}</small><span class="chip">{{role==='OWNER'?'Owner':'Tenant'}}</span></div></div>
+   <div class="account-dropdown-head"><span class="account-avatar large">{{initials}}</span><div><strong>{{displayName}}</strong><small>{{userEmail}}</small><span class="chip">{{role==='OWNER'?'Owner':role==='ADMIN'?'Admin':'Tenant'}}</span></div></div>
    <button type="button" role="menuitem" (click)="openAccount()"><span aria-hidden="true">◉</span> Account details</button>
    <button type="button" role="menuitem" (click)="openSettings()"><span aria-hidden="true">⚙</span> Settings</button>
    <a role="menuitem" routerLink="/dashboard" (click)="menuOpen=false"><span aria-hidden="true">⌂</span> Dashboard</a>
@@ -71,8 +81,9 @@ const api='/api';
   <div class="modal-card" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" [attr.aria-label]="modal==='account'?'Account details':'Settings'">
    <div class="modal-head"><div><h2>{{modal==='account'?'Account details':'Settings'}}</h2></div><button type="button" class="modal-close" (click)="modal=''" aria-label="Close">×</button></div>
    <ng-container *ngIf="modal==='account'">
-    <div class="account-profile"><span class="account-avatar xl">{{initials}}</span><div><h3>{{displayName}}</h3><p class="muted">{{userEmail}}</p><span class="chip">{{role==='OWNER'?'Owner':'Tenant'}}</span></div></div>
-    <div class="detail-rows"><div><span>Signed in with</span><strong>{{providerLabel}}</strong></div><div><span>Account role</span><strong>{{role==='OWNER'?'Property owner':'Tenant'}}</strong></div><div><span>Session</span><strong>Active · cookies on this device</strong></div></div>
+    <div class="account-profile"><span class="account-avatar xl">{{initials}}</span><div><h3>{{displayName}}</h3><p class="muted">{{userEmail}}</p><span class="chip">{{role==='OWNER'?'Owner':role==='ADMIN'?'Admin':'Tenant'}}</span></div></div>
+    <div class="detail-rows"><div><span>Signed in with</span><strong>{{providerLabel}}</strong></div><div><span>Account role</span><strong>{{role==='OWNER'?'Property owner':role==='ADMIN'?'Administrator':'Tenant'}}</strong></div><div><span>Session</span><strong>Active on this device</strong></div></div>
+    <div class="settings-field"><button type="button" class="secondary" (click)="signOutEverywhere()">Sign out on all devices</button><p class="muted">Ends every session, including this one. Use it if you signed in on a shared or lost device.</p><p class="error" *ngIf="settingsNotice">{{settingsNotice}}</p></div>
     <p class="muted">This is a demo account. Personal data here is sample data only.</p>
    </ng-container>
    <ng-container *ngIf="modal==='settings'">
@@ -113,7 +124,7 @@ export class AppComponent implements OnDestroy {
  toggleBell(){this.bellOpen=!this.bellOpen;this.menuOpen=false;if(this.bellOpen)this.http.get<{unread:number;items:any[]}>('/api/notifications?limit=15').subscribe({next:x=>{this.unread=x.unread;this.bellItems=x.items;},error:()=>{}});}
  openNotification(n:{id:number;link?:string;read:boolean}){if(!n.read){n.read=true;this.unread=Math.max(0,this.unread-1);this.http.post(`/api/notifications/${n.id}/read`,{}).subscribe({error:()=>{}});}this.bellOpen=false;if(n.link)this.router.navigateByUrl(n.link);}
  readAll(){this.http.post('/api/notifications/read-all',{}).subscribe({next:()=>{this.unread=0;this.bellItems.forEach(i=>i.read=true);},error:()=>{}});}
- private expire(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
+ private expire(){this.stopWatch?.();endSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
  stay(){touch();this.showIdleWarning=false;}
  openAccount(){this.menuOpen=false;this.modal='account';this.settingsNotice='';}
  private http=inject(HttpClient);
@@ -123,7 +134,8 @@ export class AppComponent implements OnDestroy {
  private loadMessaging(){this.http.get<any>('/api/account/messaging').subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;},error:()=>this.messaging=null});}
  saveMessaging(){this.http.put<any>('/api/account/messaging',{phone:this.mobile,sms:this.wantSms,whatsapp:this.wantWhatsapp}).subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;this.settingsNotice=(m.sms||m.whatsapp)?`Saved. Rent reminders will also go to ${m.phone}.`:'Saved. Rent reminders will come by email only.';},error:e=>this.settingsNotice=e?.error?.detail||e?.error?.message||'Could not save reminder settings.'});}
  saveSettings(){const n=Math.min(480,Math.max(1,Number(this.idleMinutes)||30));localStorage.setItem('rentmove_idle_minutes',String(n));this.settingsNotice=`Saved. You'll be warned 2 minutes before ${n} minutes of inactivity.`;}
- logout(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.href='/';}
+ logout(){this.stopWatch?.();endSession();this.role='';this.menuOpen=false;location.href='/';}
+ signOutEverywhere(){this.http.post(`${api}/account/sign-out-everywhere`,{}).subscribe({next:()=>{this.stopWatch?.();clearSession();location.assign('/login?reason=everywhere');},error:()=>this.settingsNotice='Could not sign out other devices. Try again.'});}
 }
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],templateUrl:'./home.html'})
 export class HomeComponent {
@@ -250,7 +262,7 @@ export class DetailComponent {
 export class AuthComponent {
  http=inject(HttpClient);route=inject(ActivatedRoute);zone=inject(NgZone);register=false;name='';email='';password='';role='USER';error='';
  googleEnabled=false;googleDemo=false;googleDemoRole='USER';clientId='';
- idleNotice=new URLSearchParams(location.search).get('reason')==='idle'?'Your session ended after a period of inactivity. Log in again to continue.':'';
+ idleNotice=({idle:'Your session ended after a period of inactivity. Log in again to continue.',expired:'Your session has ended. Log in again to continue.',everywhere:'You have been signed out on all devices.'} as Record<string,string>)[new URLSearchParams(location.search).get('reason')||'']||'';
  constructor(){
   this.http.get<{clientId:string;enabled:boolean;demoEnabled:boolean}>(`${api}/auth/google/config`).subscribe({next:c=>{
    this.googleEnabled=c.enabled;this.googleDemo=c.demoEnabled;this.clientId=c.clientId;

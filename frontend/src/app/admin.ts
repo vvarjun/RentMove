@@ -6,6 +6,16 @@ import { HttpClient } from '@angular/common/http';
 const api = '/api';
 const message = (e: any, fallback: string) => e?.error?.detail || e?.error?.message || e?.error?.title || fallback;
 
+interface AuditEvent { id: number; at: string; actorEmail: string | null; action: string; targetType: string | null; targetId: string | null; ip: string | null; detail: string | null; }
+
+/** Plain-English names for audit actions; admin actions fall back to their generated name. */
+const ACTIONS: Record<string, string> = {
+  'auth.login': 'Signed in', 'auth.login_failed': 'Failed sign-in', 'auth.register': 'Signed up', 'auth.logout': 'Signed out',
+  'auth.sign_out_everywhere': 'Signed out everywhere', 'auth.refresh_reuse': 'Session token reused', 'auth.rate_limited': 'Rate limited',
+  'admin.properties.flag': 'Flagged listing', 'admin.properties.approve': 'Approved listing', 'admin.owners.verify': 'Verified owner',
+  'admin.owners.verify.remove': 'Removed owner badge', 'admin.jobs.daily': 'Ran daily jobs',
+};
+
 interface OwnerRow { id: number; name: string; email: string; listings: number; verifiedAt: string | null; verifiedBy: string | null; note: string | null; }
 
 interface ModItem {
@@ -68,6 +78,28 @@ interface ModItem {
    </tr>
   </tbody>
  </table></div>
+
+ <h2 class="admin-section">Audit log</h2>
+ <p class="muted">Sign-ins, failed sign-ins, reused session tokens, rate limiting and every change made by an admin. Entries cannot be edited or deleted.
+  <strong *ngIf="failed24h" class="audit-alert">{{failed24h}} failed sign-in{{failed24h === 1 ? '' : 's'}} in the last 24 hours.</strong></p>
+ <label class="admin-filter">Show
+  <select [(ngModel)]="auditKind" (ngModelChange)="loadAudit()" name="auditKind">
+   <option value="ALL">Everything</option><option value="PROBLEMS">Problems only</option><option value="AUTH">Sign-ins</option><option value="ADMIN">Admin changes</option>
+  </select></label>
+ <p class="muted" *ngIf="auditLoaded && !audit.length">Nothing recorded yet.</p>
+ <div class="table-scroll"><table class="data audit-table" *ngIf="audit.length">
+  <thead><tr><th>When</th><th>What</th><th>Who</th><th>Details</th><th>IP address</th></tr></thead>
+  <tbody>
+   <tr *ngFor="let e of audit" [class.audit-problem]="problem(e.action)">
+    <td class="nowrap">{{e.at | date:'d MMM, HH:mm:ss'}}</td>
+    <td><strong>{{label(e.action)}}</strong><div class="muted" *ngIf="e.targetType">{{e.targetType}}{{e.targetId ? ' #' + e.targetId : ''}}</div></td>
+    <td>{{e.actorEmail || '—'}}</td>
+    <td class="audit-detail">{{e.detail || ''}}</td>
+    <td class="nowrap muted">{{e.ip || ''}}</td>
+   </tr>
+  </tbody>
+ </table></div>
+ <button *ngIf="auditNext" class="secondary" (click)="loadAudit(true)">Show older entries</button>
 </main>`
 })
 export class AdminComponent {
@@ -77,7 +109,19 @@ export class AdminComponent {
 
   owners: OwnerRow[] = []; ownersLoaded = false; notes: Record<number, string> = {};
 
-  constructor() { this.load(); this.loadOwners(); }
+  audit: AuditEvent[] = []; auditKind = 'ALL'; auditNext: number | null = null; auditLoaded = false; failed24h = 0;
+
+  constructor() { this.load(); this.loadOwners(); this.loadAudit(); }
+
+  loadAudit(more = false) {
+    const q = new URLSearchParams({ kind: this.auditKind, limit: '25' });
+    if (more && this.auditNext) q.set('before', String(this.auditNext));
+    this.http.get<{ events: AuditEvent[]; nextBefore: number | null; failedSignInsLast24h: number }>(`${api}/admin/audit?${q}`).subscribe({
+      next: x => { this.audit = more ? [...this.audit, ...x.events] : x.events; this.auditNext = x.nextBefore; this.failed24h = x.failedSignInsLast24h; this.auditLoaded = true; },
+      error: () => { this.auditLoaded = true; } });
+  }
+  label(action: string) { return ACTIONS[action] || action; }
+  problem(action: string) { return action === 'auth.login_failed' || action === 'auth.refresh_reuse' || action === 'auth.rate_limited'; }
 
   loadOwners() {
     this.http.get<OwnerRow[]>(`${api}/admin/owners`).subscribe({
@@ -87,14 +131,14 @@ export class AdminComponent {
   verify(o: OwnerRow) {
     this.busy = -o.id; this.error = ''; this.notice = '';
     this.http.post(`${api}/admin/owners/${o.id}/verify`, { note: (this.notes[o.id] || '').trim() || null }).subscribe({
-      next: () => { this.busy = null; this.notice = `${o.name} is now a verified owner.`; delete this.notes[o.id]; this.loadOwners(); },
+      next: () => { this.busy = null; this.notice = `${o.name} is now a verified owner.`; delete this.notes[o.id]; this.loadOwners(); this.loadAudit(); },
       error: e => { this.busy = null; this.error = message(e, 'Could not verify the owner.'); } });
   }
 
   unverify(o: OwnerRow) {
     this.busy = -o.id; this.error = ''; this.notice = '';
     this.http.delete(`${api}/admin/owners/${o.id}/verify`).subscribe({
-      next: () => { this.busy = null; this.notice = `Removed the verified badge from ${o.name}.`; this.loadOwners(); },
+      next: () => { this.busy = null; this.notice = `Removed the verified badge from ${o.name}.`; this.loadOwners(); this.loadAudit(); },
       error: e => { this.busy = null; this.error = message(e, 'Could not update the owner.'); } });
   }
 
@@ -116,7 +160,7 @@ export class AdminComponent {
   private act(m: ModItem, verb: 'flag' | 'approve', body: object, done: string) {
     this.busy = m.id; this.error = ''; this.notice = '';
     this.http.post<ModItem>(`${api}/admin/properties/${m.id}/${verb}`, body).subscribe({
-      next: () => { this.busy = null; this.notice = done; delete this.reasons[m.id]; this.load(); },
+      next: () => { this.busy = null; this.notice = done; delete this.reasons[m.id]; this.load(); this.loadAudit(); },
       error: e => { this.busy = null; this.error = message(e, 'Could not update the listing.'); } });
   }
 }
