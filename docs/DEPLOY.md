@@ -108,3 +108,28 @@ CPU above 80% for 10 minutes, and disk (needs the CloudWatch agent). Send them t
 ## 8. Digio eSign (optional)
 
 See "Live Aadhaar eSign with Digio" in the README. Put `DIGIO_*` values in the server environment (never in git), make `/api/webhooks/digio` reachable over HTTPS from the internet, and keep the 128-bit-plus webhook secret private. Migration V21 adds `agreement_digio_requests` and `digio_webhook_events`.
+
+## 9. SMS and WhatsApp rent reminders (optional)
+
+Off by default. A tenant only gets them after adding an Indian mobile number and ticking SMS and/or WhatsApp under
+**Settings** (the consent time is stored). Email reminders continue regardless.
+
+1. **Twilio account.** Set `MESSAGING_MODE=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` on the notifier. With
+   `MESSAGING_MODE=console` phone messages are only written to the notifier's log.
+2. **SMS to Indian numbers needs DLT registration** (TRAI): register RentMove as a principal entity, a sender ID
+   (header) and one content template per message on a DLT portal, then link them in Twilio (or use a Messaging Service,
+   `TWILIO_MESSAGING_SERVICE_SID`). Unregistered SMS to Indian numbers is blocked by the operators. The texts RentMove
+   sends are in `RentReminderPlan.shortMessage` / `shortManual`; register them with their variable parts (amount,
+   property, dates, days) as template variables. Then set `RENT_REMINDERS_SMS=true` on the backend.
+3. **WhatsApp** needs a WhatsApp Business sender approved in Twilio (`TWILIO_WHATSAPP_FROM`) and, because reminders are
+   business-initiated, one approved Content template per kind in `TWILIO_WHATSAPP_TEMPLATES` (JSON: kind to `HX...` SID).
+   Every message carries the same numbered variables: `{{1}}` tenant's first name, `{{2}}` amount, `{{3}}` property,
+   `{{4}}` due date, `{{5}}` days overdue (0 if not overdue). Kinds: `RENT_DUE_SOON`, `RENT_DUE_TODAY`, `RENT_OVERDUE`,
+   `RENT_REMINDER_MANUAL`. A kind without a template is sent as plain text, which WhatsApp only delivers inside a
+   24-hour customer session. Then set `RENT_REMINDERS_WHATSAPP=true` on the backend.
+4. Check delivery: `SELECT channel, recipient_phone, attempts, last_error FROM notification_outbox WHERE channel <> 'EMAIL' ORDER BY id DESC LIMIT 20;`
+
+Only Twilio is built in. Another provider (for example MSG91) is a new class next to `TwilioMessenger` in
+`insights/app/notifier.py`. The Twilio calls are covered by tests with a fake HTTP client; they have not been run
+against a live Twilio account.
+

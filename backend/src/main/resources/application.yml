@@ -55,6 +55,9 @@ app:
     lead-days: ${RENT_REMINDERS_LEAD_DAYS:3}
     overdue-every-days: ${RENT_REMINDERS_OVERDUE_EVERY_DAYS:7}
     max-overdue: ${RENT_REMINDERS_MAX_OVERDUE:3}
+    # Phone reminders also need the notifier configured (MESSAGING_MODE) and the user's opt-in.
+    sms-enabled: ${RENT_REMINDERS_SMS:false}
+    whatsapp-enabled: ${RENT_REMINDERS_WHATSAPP:false}
   billing:
     commission-free-percent: ${COMMISSION_FREE_PERCENT:5}
     commission-premium-percent: ${COMMISSION_PREMIUM_PERCENT:2}

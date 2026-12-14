@@ -34,6 +34,8 @@ services:
       APP_AGREEMENT_REGION: ${APP_AGREEMENT_REGION:-ap-south-1}
       PHOTOS_BUCKET: ${PHOTOS_BUCKET:-}
       PHOTOS_REGION: ${PHOTOS_REGION:-ap-south-1}
+      RENT_REMINDERS_SMS: ${RENT_REMINDERS_SMS:-false}
+      RENT_REMINDERS_WHATSAPP: ${RENT_REMINDERS_WHATSAPP:-false}
     volumes:
       - uploads:/data/uploads
       - private_agreements:/app/private-agreements
@@ -63,6 +65,13 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-RentMove <no-reply@rentmove.local>}
+      MESSAGING_MODE: ${MESSAGING_MODE:-console}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_SMS_FROM: ${TWILIO_SMS_FROM:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      TWILIO_WHATSAPP_TEMPLATES: ${TWILIO_WHATSAPP_TEMPLATES:-}
 
   web:
     build: ./frontend
