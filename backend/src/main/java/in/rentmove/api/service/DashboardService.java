@@ -63,7 +63,7 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
   BigDecimal rentOutstanding=invs.stream().filter(this::openInvoice).map(i->balance(i)).reduce(BigDecimal.ZERO,BigDecimal::add);
   BigDecimal rentOverdue=invs.stream().filter(this::openInvoice).filter(i->i.dueDate.isBefore(today)).map(this::balance).reduce(BigDecimal.ZERO,BigDecimal::add);
   BigDecimal billsOutstanding=bs.stream().filter(b->b.status==UtilityBill.Status.UNPAID).map(b->b.amount).reduce(BigDecimal.ZERO,BigDecimal::add);
-  BigDecimal deposit=active.stream().map(a->a.depositAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+  BigDecimal deposit=depositHeld("owner_id",owner.id);
   BigDecimal commission=ags.stream().filter(a->a.status==Agreement.Status.ACTIVE&&a.commissionStatus==Agreement.CommissionStatus.PENDING).map(a->a.commissionAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
   Set<Long> occupied=new HashSet<>();active.forEach(a->occupied.add(a.property.id));
   Totals totals=new Totals(props.size(),occupied.size(),active.size(),money(rentRoll),money(collected),money(rentOutstanding),
@@ -80,6 +80,12 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
     premium?analytics(owner,ps):List.of());
  }
 
+ /** Deposits recorded as received and not yet settled (the Deposits page), not the amounts agreed on paper. */
+ private BigDecimal depositHeld(String partyColumn,Long userId){
+  return jdbc.queryForObject("select coalesce(sum(d.received_amount),0) from deposit_accounts d join agreements a on a.id=d.agreement_id "
+    +"where a."+partyColumn+"=? and d.status<>'SETTLED'",BigDecimal.class,userId);
+ }
+
  @Transactional public TenantDashboard tenant(AppUser user){
   List<AgreementService.View> ags=agreementService.mine(user);
   List<BillingService.InvoiceView> invs=billing.listInvoices(user);
@@ -87,7 +93,7 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
   LocalDate today=LocalDate.now();
   List<AgreementService.View> active=ags.stream().filter(a->"ACTIVE".equals(a.status())&&!a.startDate().isAfter(today)&&(a.endDate()==null||!a.endDate().isBefore(today))).toList();
   BigDecimal rent=active.stream().map(AgreementService.View::rentAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
-  BigDecimal deposit=active.stream().map(AgreementService.View::depositAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+  BigDecimal deposit=depositHeld("tenant_id",user.id);
   BigDecimal rentDue=invs.stream().filter(i->i.balance().signum()>0&&!"VOID".equals(i.status())).map(BillingService.InvoiceView::balance).reduce(BigDecimal.ZERO,BigDecimal::add);
   BigDecimal rentOverdue=invs.stream().filter(i->i.balance().signum()>0&&!"VOID".equals(i.status())&&i.dueDate().isBefore(today)).map(BillingService.InvoiceView::balance).reduce(BigDecimal.ZERO,BigDecimal::add);
   BigDecimal billsDue=bs.stream().filter(b->"UNPAID".equals(b.status())).map(BillingService.BillView::amount).reduce(BigDecimal.ZERO,BigDecimal::add);

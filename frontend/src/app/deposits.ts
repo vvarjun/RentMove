@@ -257,7 +257,7 @@ export class DepositsComponent {
   // ---- inspections
   startInspection(d: Deposit, kind: string) {
     this.http.post<Inspection>(`${api}/inspections`, { agreementId: d.agreementId, kind }).subscribe({
-      next: () => { this.loadInspections(d.agreementId); this.notice = `${this.kindText(kind)} inspection started from the standard checklist. Mark anything that is not in good condition.`; this.error = ''; },
+      next: () => { this.loadInspections(d.agreementId); this.notice = `${kind === 'MOVE_IN' ? 'Move-in' : 'Move-out'} inspection started from the standard checklist. Mark anything that is not in good condition.`; this.error = ''; },
       error: this.fail('Could not start the inspection.')
     });
   }

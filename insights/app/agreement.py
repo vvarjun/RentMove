@@ -72,13 +72,15 @@ class AgreementData:
 
 # ---------- helpers ----------
 def max_end_date(start: dt.date) -> dt.date:
-    """Latest permitted end date: the last day of the month 11 months on.
+    """Latest permitted end date: 11 months on, less one day (Java's start.plusMonths(11).minusDays(1)).
 
-    Mirrors the Angular/Spring rule (elevenMonthEnd) so any term accepted there is accepted here.
+    Mirrors the API and the Angular rule (elevenMonthEnd). The term must stay under one year: from
+    1 April 2024 Kerala charges the flat Rs. 500 only on leases "for a term less than one year".
     """
     month0 = start.month - 1 + 11
     year, month = start.year + month0 // 12, month0 % 12 + 1
-    return dt.date(year, month, calendar.monthrange(year, month)[1])
+    day = min(start.day, calendar.monthrange(year, month)[1])
+    return dt.date(year, month, day) - dt.timedelta(days=1)
 
 
 _ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
@@ -245,7 +247,9 @@ def _clauses(d: AgreementData) -> list[tuple[str, list[str]]]:
             f"On ending, the Tenant shall give vacant possession in the condition received, fair wear and tear excepted."]),
     ]
     clauses.append(("Stamp duty and registration", [
-        (f"Stamp duty of <b>{inr(STAMP_DUTY_INR)}</b> ({inr_words(STAMP_DUTY_INR)}) applies to this Agreement. "
+        (f"Stamp duty of <b>{inr(STAMP_DUTY_INR)}</b> ({inr_words(STAMP_DUTY_INR)}) applies to this Agreement as a lease "
+         "for a term less than one year (Kerala Stamp Act, 1959, Schedule No. 33(a), as substituted by the Kerala "
+         "Finance Act, 2024). Registration is not compulsory for a lease of less than one year, but the parties may register it. "
          if kerala else
          f"Stamp duty applies to this Agreement at the rate in force in {_clean(d.state, 'state')}. ")
         + "<i>(Default)</i> The Owner and the Tenant bear it equally. The parties shall execute this Agreement on stamp paper "
