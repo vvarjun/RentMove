@@ -53,8 +53,8 @@ def test_inr_words_with_paise():
 
 
 @pytest.mark.parametrize("start,end", [
-    (D(2026, 1, 15), D(2026, 12, 31)), (D(2026, 2, 1), D(2027, 1, 31)), (D(2026, 3, 31), D(2027, 2, 28)),
-    (D(2026, 6, 10), D(2027, 5, 31)),
+    (D(2026, 1, 15), D(2026, 12, 14)), (D(2026, 2, 1), D(2026, 12, 31)), (D(2026, 3, 31), D(2027, 2, 27)),
+    (D(2026, 6, 10), D(2027, 5, 9)), (D(2027, 1, 1), D(2027, 11, 30)), (D(2027, 12, 31), D(2028, 11, 29)),
 ])
 def test_max_end_date_matches_the_frontend_rule(start, end):
     assert max_end_date(start) == end
@@ -66,6 +66,7 @@ def test_max_end_date_matches_the_frontend_rule(start, end):
     (dict(end_date=None), "end date"),
     (dict(end_date=D(2026, 1, 15)), "after the start"),
     (dict(end_date=D(2027, 1, 1)), "11 months"),
+    (dict(end_date=D(2026, 12, 15)), "11 months"),  # one day over: would be a full 11 months and a day
     (dict(rent_amount=Decimal("0")), "rent"),
     (dict(billing_day=29), "billing day"),
     (dict(owner_name="അർജുൻ"), "Latin-1"),
@@ -77,7 +78,7 @@ def test_invalid_data_is_refused(over, msg):
 
 
 def test_term_at_the_limit_is_accepted():
-    build_agreement_pdf(data(start_date=D(2026, 1, 15), end_date=D(2026, 12, 31)))
+    build_agreement_pdf(data(start_date=D(2026, 1, 15), end_date=D(2026, 12, 14)))
 
 
 # ---- the document itself ----

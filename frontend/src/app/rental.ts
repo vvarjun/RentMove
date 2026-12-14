@@ -25,6 +25,11 @@ export interface Agreement {
   commissionStatus: string; autoDebitEnabled: boolean; mandateMethod?: string; mandateReference?: string; notes?: string;
   ownerTermsSnapshot?:string; tenantRequests?:string; tenantTermsAcceptedAt?:string;
   createdAt: string; signedAt?: string; terminatedAt?: string; signatureMode?:string; verificationCode?:string;
+  state?: string; stampDuty?: StampDuty;
+}
+export interface StampDuty {
+  state: string; kerala: boolean; termDays?: number; band?: string; duty?: number; basis?: string;
+  valuePercent?: number; minimumDuty?: number; registrationCompulsory: boolean; advice: string;
 }
 export interface EsignSigner {role:string;name:string;aadhaarLast4:string;status:string;signedAt?:string;otpExpiresAt?:string;canSign:boolean}
 export interface EsignStatus {
@@ -59,7 +64,7 @@ export interface Plan {
   freeCommissionPercent: number; premiumCommissionPercent: number; premiumPricePerMonth: number; premiumDays: number;
   stayFreeCommissionPercent: number; stayPremiumCommissionPercent: number;
 }
-interface PropertyOption { id: number; title: string; city: string; category: string; status: string; }
+interface PropertyOption { id: number; title: string; city: string; state?: string; category: string; status: string; }
 interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;propertyStatus:string;senderEmail:string}
 
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
@@ -80,7 +85,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
   <div class="form-grid agreement-form">
    <div>
     <label for="agreementProperty">Property</label>
-    <select id="agreementProperty" [(ngModel)]="form.propertyId">
+    <select id="agreementProperty" [(ngModel)]="form.propertyId" (ngModelChange)="refreshDuty()">
      <option [ngValue]="null">Select an active rental</option>
      <option *ngFor="let p of properties" [ngValue]="p.id">{{p.title}}</option>
     </select>
@@ -104,8 +109,9 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
    </div>
    <div>
     <label for="agreementEnd">End date</label>
-    <input id="agreementEnd" type="date" [min]="form.startDate" [max]="form.startDate?elevenMonthEnd(form.startDate):''" [(ngModel)]="form.endDate" (ngModelChange)="endAuto=false">
+    <input id="agreementEnd" type="date" [min]="form.startDate" [max]="form.startDate?elevenMonthEnd(form.startDate):''" [(ngModel)]="form.endDate" (ngModelChange)="endAuto=false;refreshDuty()">
     <small class="field-hint" *ngIf="form.startDate">Latest allowed: {{elevenMonthEnd(form.startDate)}}</small>
+    <small class="field-hint" *ngIf="formDuty as d" [title]="d.basis || ''">Stamp duty: <strong>{{dutyText(d)}}</strong><span *ngIf="d.kerala && d.duty!=null"> (term under one year; registration optional)</span></small>
    </div>
    <div>
     <label for="agreementBillingDay">Billing day</label>
@@ -186,6 +192,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
      <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadDraft(a)">Download review draft</button>
      <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadAgreement(a)">Download draft agreement (PDF)</button>
      <span *ngIf="a.termType==='LONG_TERM'" class="actions"><button class="secondary" (click)="downloadAgreement(a,'stamp_paper')" title="Page 1 leaves the top blank for the printed stamp; both parties initial every page">Stamp-paper copy (PDF)</button><select [(ngModel)]="stampPaper" style="width:auto" aria-label="Stamp paper size"><option value="A4">A4</option><option value="LEGAL">Legal (8.5 × 14 in)</option></select></span>
+     <small *ngIf="a.termType==='LONG_TERM' && a.stampDuty as d" class="muted stamp-duty-line" [title]="d.basis || ''">Stamp duty: <strong>{{dutyText(d)}}</strong><span *ngIf="d.kerala && d.duty!=null"> on non-judicial stamp paper or e-stamp · Kerala Stamp Act Sch. No. 33(a)</span><span *ngIf="d.duty==null"> · {{d.advice}}</span></small>
      <ng-container *ngIf="owner">
       <a class="btn secondary" [routerLink]="['/calendar',a.propertyId]">Calendar / hold</a>
       <button *ngIf="a.status==='PENDING_OWNER' && a.termType!=='LONG_TERM'" (click)="approve(a)">Approve listed terms</button>
@@ -322,9 +329,23 @@ export class RentalsComponent {
     }
     this.load();
   }
-  load(){ this.http.get<Agreement[]>(`${api}/agreements`).subscribe({next:x=>{this.agreements=x;this.error='';for(const a of x)if(a.termType==='LONG_TERM'){this.loadDocument(a);if(a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')this.loadEsign(a);}},error:e=>this.error=message(e,'Please log in.')}); this.loadRenewals(); if(this.owner) this.http.get<PropertyOption[]>(`${api}/properties/mine`).subscribe(x=>this.properties=x.filter(p=>p.category==='RENT'&&p.status==='ACTIVE')); }
+  load(){ this.http.get<Agreement[]>(`${api}/agreements`).subscribe({next:x=>{this.agreements=x;this.error='';for(const a of x)if(a.termType==='LONG_TERM'){this.loadDocument(a);if(a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')this.loadEsign(a);}},error:e=>this.error=message(e,'Please log in.')}); this.loadRenewals(); if(this.owner) this.http.get<PropertyOption[]>(`${api}/properties/mine`).subscribe(x=>{this.properties=x.filter(p=>p.category==='RENT'&&p.status==='ACTIVE');this.refreshDuty();}); }
   get canCreate(){const f=this.form;return !!f.propertyId && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.tenantEmail||'') && Number(f.rentAmount)>0 && !!f.startDate && !!f.endDate && f.endDate>f.startDate && f.endDate<=elevenMonthEnd(f.startDate) && Number(f.billingDay)>=1 && Number(f.billingDay)<=28;}
-  onStartChange(){if(!this.form.startDate)return;const max=elevenMonthEnd(this.form.startDate);if(this.endAuto||!this.form.endDate||this.form.endDate<=this.form.startDate||this.form.endDate>max){this.form.endDate=max;this.endAuto=true;}}
+  onStartChange(){if(!this.form.startDate)return;const max=elevenMonthEnd(this.form.startDate);if(this.endAuto||!this.form.endDate||this.form.endDate<=this.form.startDate||this.form.endDate>max){this.form.endDate=max;this.endAuto=true;}this.refreshDuty();}
+  formDuty: StampDuty | null = null; private dutyKey = '';
+  /** Stamp duty for the agreement being drafted, from the property's state and the dates (GET /api/stamp-duty). */
+  refreshDuty(){
+    const f=this.form; if(!f.startDate||!f.endDate||f.endDate<f.startDate){this.formDuty=null;this.dutyKey='';return;}
+    const state=this.properties.find(p=>p.id===Number(f.propertyId))?.state||'Kerala';
+    const key=`${state}|${f.startDate}|${f.endDate}`; if(key===this.dutyKey)return; this.dutyKey=key;
+    this.http.get<StampDuty>(`${api}/stamp-duty`,{params:{state,startDate:f.startDate,endDate:f.endDate}}).subscribe({
+      next:d=>{if(this.dutyKey===key)this.formDuty=d;}, error:()=>{if(this.dutyKey===key)this.formDuty=null;}});
+  }
+  dutyText(d:StampDuty){
+    if(d.duty!=null)return `₹${d.duty} (${d.state})`;
+    if(!d.kerala)return `check ${d.state||'your state'}'s rate`;
+    return `conveyance rate on ${d.valuePercent}% of the property value${d.minimumDuty?`, minimum ₹${d.minimumDuty}`:''}; registration required`;
+  }
   loadDigio(a:Agreement){
     // 404 means Digio signing is not switched on for this deployment, so the panel simply stays hidden.
     this.http.get<{requestStatus:string;mode:string;notice:string;canStart:boolean}>(`${api}/agreements/${a.id}/esign/digio`).subscribe({next:d=>this.digio[a.id]=d,error:()=>delete this.digio[a.id]});

@@ -40,7 +40,7 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
                     BigDecimal commissionPercent,BigDecimal commissionAmount,String commissionStatus,
                     boolean autoDebitEnabled,String mandateMethod,String mandateReference,String notes,
                      Instant createdAt,Instant signedAt,Instant terminatedAt,String ownerTermsSnapshot,String tenantRequests,Instant tenantTermsAcceptedAt,
-                     String signatureMode,String verificationCode){}
+                     String signatureMode,String verificationCode,String state,StampDuty.Estimate stampDuty){}
 
  @Transactional public List<View> mine(AppUser user){
   List<Agreement> list=user.role==AppUser.Role.OWNER
@@ -237,7 +237,9 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
     a.status.name(),a.termType.name(),a.rentAmount,a.depositAmount,a.billingDay,a.startDate,a.endDate,a.commissionPercent,
     a.commissionAmount,a.commissionStatus.name(),a.autoDebitEnabled,mandateMethod,mandateReference,a.notes,
      a.createdAt,a.signedAt,a.terminatedAt,a.ownerTermsSnapshot,a.tenantRequests,a.tenantTermsAcceptedAt,
-     a.signatureMode,a.verificationCode);
+     a.signatureMode,a.verificationCode,a.property.state,
+     a.termType==Agreement.TermType.LONG_TERM&&a.startDate!=null&&(a.endDate==null||!a.endDate.isBefore(a.startDate))
+       ?StampDuty.lease(a.property.state,a.startDate,a.endDate):null);
  }
 
  /** Long-term agreements are fixed 11-month terms. Renewal creates a fresh agreement. */

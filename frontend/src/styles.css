@@ -328,3 +328,7 @@ button:active,.btn:active,.quick-links a:active{transform:translateY(1px)}
 .plot-card-hint{margin:13px 0 0;color:#7d8478;font-size:12px}
 .plot-disclaimer{max-width:860px;margin:22px 0 0;color:#798275;font-size:12px;line-height:1.6}
 @media(max-width:700px){.home-plots{padding:48px 18px}}
+/* Owners have the most links: tighten them on mid-width screens so the menu stays on one line. */
+@media(min-width:801px) and (max-width:1180px){.site-header nav{gap:0;flex-wrap:nowrap}.site-header nav a{padding:8px 7px;font-size:12.5px}}
+@media(min-width:801px) and (max-width:980px){.site-header .account-name{display:none}}
+.stamp-duty-line{flex-basis:100%;order:10;margin-top:2px}
