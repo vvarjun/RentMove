@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { getRole } from './session';
+import { getName, getRole } from './session';
 
 declare const Razorpay: any;
 const api = '/api';
@@ -25,7 +25,12 @@ export interface Agreement {
   commissionStatus: string; autoDebitEnabled: boolean; mandateMethod?: string; mandateReference?: string; notes?: string;
   ownerTermsSnapshot?:string; tenantRequests?:string; tenantTermsAcceptedAt?:string;
   createdAt: string; signedAt?: string; terminatedAt?: string; signatureMode?:string; verificationCode?:string;
-  state?: string; stampDuty?: StampDuty;
+  state?: string; stampDuty?: StampDuty; terms?: TenancyTerms;
+}
+export interface TenancyTerms {
+  lateFeeType: string; lateFeeValue: number; lateFeeGraceDays: number; lateFeeText: string; noticeDays: number;
+  noticeGivenAt?: string; noticeGivenBy?: string; noticeReason?: string; moveOutDate?: string; originalEndDate?: string;
+  earliestMoveOut: string;
 }
 export interface StampDuty {
   state: string; kerala: boolean; termDays?: number; band?: string; duty?: number; basis?: string;
@@ -47,7 +52,7 @@ export interface Invoice {
   id: number; invoiceNumber: string; agreementId: number; propertyId: number; propertyTitle: string; tenantName: string;
   tenantEmail: string; ownerName: string; periodStart: string; periodEnd: string; dueDate: string; amount: number;
   amountPaid: number; balance: number; status: string; overdue: boolean; paidAt?: string; createdAt: string;
-  lastReminderAt?: string; remindersEnabled: boolean;
+  lastReminderAt?: string; remindersEnabled: boolean; lateFee: number; lateFeeAppliedOn?: string;
 }
 export interface Bill {
   id: number; agreementId: number; propertyId: number; propertyTitle: string; billType: string; provider?: string;
@@ -117,6 +122,24 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     <label for="agreementBillingDay">Billing day</label>
     <input id="agreementBillingDay" type="number" min="1" max="28" [(ngModel)]="form.billingDay">
     <small class="field-hint">Charged on this day each month.</small>
+   </div>
+   <div>
+    <label for="agreementLateFee">Late fee</label>
+    <select id="agreementLateFee" [(ngModel)]="form.lateFeeType"><option value="NONE">None</option><option value="FLAT">Fixed amount (₹)</option><option value="PERCENT">% of rent</option></select>
+    <small class="field-hint">Charged once if rent is still unpaid after the grace period. At most 10% of rent.</small>
+   </div>
+   <div *ngIf="form.lateFeeType!=='NONE'">
+    <label for="agreementLateFeeValue">{{form.lateFeeType==='FLAT'?'Late fee (₹)':'Late fee (%)'}}</label>
+    <input id="agreementLateFeeValue" type="number" min="1" [max]="form.lateFeeType==='FLAT'?(form.rentAmount||0)/10:10" [(ngModel)]="form.lateFeeValue">
+   </div>
+   <div *ngIf="form.lateFeeType!=='NONE'">
+    <label for="agreementGrace">Grace period (days)</label>
+    <input id="agreementGrace" type="number" min="0" max="30" [(ngModel)]="form.lateFeeGraceDays">
+   </div>
+   <div>
+    <label for="agreementNotice">Notice period (days)</label>
+    <input id="agreementNotice" type="number" min="0" max="90" [(ngModel)]="form.noticeDays">
+    <small class="field-hint">Either party can end the tenancy early with this much notice.</small>
    </div>
   </div>
   <details class="agreement-notes">
@@ -188,6 +211,20 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
      <p class="muted"><small>Requests for changes are not included in the agreed terms.</small></p>
     </div>
 
+    <div class="agreement-section" *ngIf="a.terms as t">
+     <p class="muted" style="margin:0"><small>Late fee: {{t.lateFeeText}} · Notice period: {{t.noticeDays}} days</small></p>
+     <ng-container *ngIf="t.noticeGivenAt">
+      <p style="margin:6px 0 0"><strong>Notice given by {{t.noticeGivenBy}}</strong> on {{t.noticeGivenAt|date:'d MMM y'}}. The tenancy ends on <strong>{{t.moveOutDate|date:'d MMM y'}}</strong><span class="muted"> (was {{t.originalEndDate|date:'d MMM y'}})</span>.<span *ngIf="t.noticeReason" class="muted"> Reason: {{t.noticeReason}}</span></p>
+      <button *ngIf="a.status==='ACTIVE' && t.noticeGivenBy===myName" class="secondary" style="margin-top:6px" (click)="withdrawNotice(a)">Withdraw notice</button>
+     </ng-container>
+     <div class="renewal-request" *ngIf="a.status==='ACTIVE' && !t.noticeGivenAt && noticeOpen[a.id]">
+      <label>Last day of the tenancy <input type="date" [min]="t.earliestMoveOut" [max]="a.endDate" [(ngModel)]="noticeDate[a.id]"></label>
+      <input [(ngModel)]="noticeReason[a.id]" placeholder="Reason (optional)" maxlength="500">
+      <button (click)="giveNotice(a)">Give notice</button><button class="secondary" (click)="noticeOpen[a.id]=false">Cancel</button>
+      <small class="field-hint" style="flex-basis:100%">Earliest with {{t.noticeDays}} days' notice: {{t.earliestMoveOut|date:'d MMM y'}}. Rent is charged up to the last day.</small>
+     </div>
+    </div>
+
     <div class="agreement-actions">
      <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadDraft(a)">Download review draft</button>
      <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadAgreement(a)">Download draft agreement (PDF)</button>
@@ -199,6 +236,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
       <button *ngIf="a.status==='PENDING_OWNER'" class="secondary" (click)="declineRequest(a)">Decline request</button>
       <button *ngIf="a.status==='DRAFT'" (click)="send(a)">Send to tenant</button>
       <button *ngIf="a.status==='ACTIVE' && a.commissionStatus==='PENDING'" class="secondary" (click)="settle(a)">Settle commission</button>
+      <button *ngIf="a.status==='ACTIVE' && !a.terms?.noticeGivenAt && !noticeOpen[a.id]" class="secondary" (click)="openNotice(a)">Give notice</button>
       <button *ngIf="a.status==='DRAFT'||a.status==='PENDING_TENANT'||a.status==='ACTIVE'" class="danger" (click)="terminate(a)">Close</button>
      </ng-container>
      <ng-container *ngIf="!owner">
@@ -207,6 +245,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
       <button *ngIf="a.status==='PENDING_TENANT'" class="secondary" (click)="decline(a)">Decline</button>
       <button *ngIf="a.status==='ACTIVE' && !a.autoDebitEnabled" (click)="enableMandate(a)">Enable auto-debit</button>
       <button *ngIf="a.status==='ACTIVE' && a.autoDebitEnabled" class="secondary" (click)="revokeMandate(a)">Revoke auto-debit</button>
+      <button *ngIf="a.status==='ACTIVE' && !a.terms?.noticeGivenAt && !noticeOpen[a.id]" class="secondary" (click)="openNotice(a)">Give notice</button>
       <button *ngIf="a.status==='ACTIVE'" class="danger" (click)="terminate(a)">End tenancy</button>
      </ng-container>
     </div>
@@ -299,6 +338,22 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
 export class RentalsComponent {
   http = inject(HttpClient); route=inject(ActivatedRoute); owner = role() === 'OWNER'; fromEnquiry=false;
   elevenMonthEnd = elevenMonthEnd;
+  myName = getName();
+  noticeOpen: Record<number, boolean> = {}; noticeDate: Record<number, string> = {}; noticeReason: Record<number, string> = {};
+  openNotice(a: Agreement) { this.noticeOpen[a.id] = true; this.noticeDate[a.id] = a.terms?.earliestMoveOut || ''; }
+  giveNotice(a: Agreement) {
+    if (!confirm('Give notice to end this tenancy on ' + this.noticeDate[a.id] + '? The other party is emailed.')) return;
+    this.http.post(`${api}/agreements/${a.id}/notice`, { moveOutDate: this.noticeDate[a.id], reason: this.noticeReason[a.id] || null }).subscribe({
+      next: () => { this.noticeOpen[a.id] = false; this.notice = 'Notice given. The tenancy now ends on ' + this.noticeDate[a.id] + '.'; this.error = ''; this.load(); },
+      error: e => this.error = message(e, 'Could not give notice.')
+    });
+  }
+  withdrawNotice(a: Agreement) {
+    this.http.delete(`${api}/agreements/${a.id}/notice`).subscribe({
+      next: () => { this.notice = 'Notice withdrawn. The tenancy continues to its original end date.'; this.error = ''; this.load(); },
+      error: e => this.error = message(e, 'Could not withdraw the notice.')
+    });
+  }
   filter='ALL';
   agreementTabs=[{key:'ALL',label:'All'},{key:'ACTIVE',label:'Active'},{key:'PENDING',label:'Awaiting action'},{key:'CLOSED',label:'Closed'}];
   get filteredAgreements(){const f=this.filter;return f==='ALL'?this.agreements:this.agreements.filter(a=>f==='ACTIVE'?a.status==='ACTIVE':f==='PENDING'?['DRAFT','PENDING_TENANT','PENDING_OWNER'].includes(a.status):['TERMINATED','CANCELLED'].includes(a.status));}
@@ -317,7 +372,7 @@ export class RentalsComponent {
   digioBusy:Record<number,boolean>={};
   digioErrors:Record<number,string>={};
   renewals: Renewal[] = []; renewalNote = ''; endAuto = true;
-  form: any = { propertyId: null, tenantEmail: '', rentAmount: null, depositAmount: null, termType: 'LONG_TERM', billingDay: new Date().getDate() > 28 ? 28 : new Date().getDate(), startDate: new Date().toISOString().slice(0,10), endDate: elevenMonthEnd(new Date().toISOString().slice(0,10)), notes: '' };
+  form: any = { propertyId: null, tenantEmail: '', rentAmount: null, depositAmount: null, termType: 'LONG_TERM', billingDay: new Date().getDate() > 28 ? 28 : new Date().getDate(), lateFeeType: 'NONE', lateFeeValue: null, lateFeeGraceDays: 5, noticeDays: 30, startDate: new Date().toISOString().slice(0,10), endDate: elevenMonthEnd(new Date().toISOString().slice(0,10)), notes: '' };
   constructor(){
     const enquiryId=Number(this.route.snapshot.queryParamMap.get('enquiryId'));
     if(this.owner && Number.isSafeInteger(enquiryId) && enquiryId>0){
@@ -406,7 +461,8 @@ export class RentalsComponent {
     if(isNaN(start.getTime())||isNaN(end.getTime())){this.error='Choose valid start and end dates.';return;}
     const max=new Date(elevenMonthEnd(this.form.startDate));
     if(end>max){this.error='The latest selectable end date is '+elevenMonthEnd(this.form.startDate)+'. Choose an earlier date.';return;}
-    const body={...this.form, termType:'LONG_TERM', depositAmount:this.form.depositAmount||0, endDate:this.form.endDate};
+    const body={...this.form, termType:'LONG_TERM', depositAmount:this.form.depositAmount||0, endDate:this.form.endDate,
+      lateFeeValue:this.form.lateFeeType==='NONE'?null:this.form.lateFeeValue};
     this.http.post(`${api}/agreements`,body).subscribe({next:()=>{this.notice='Draft agreement created. Send it to the tenant when ready.';this.error='';this.form.tenantEmail='';this.form.notes='';this.load();},error:e=>this.error=message(e,'Could not create the agreement.')});
   }
   send(a:Agreement){ this.act(a,'send','Agreement sent to the tenant.'); }
@@ -459,7 +515,7 @@ export class RentalsComponent {
     <td>{{i.propertyTitle}}</td>
     <td><small>{{i.periodStart}} → {{i.periodEnd}}</small></td>
     <td>{{i.dueDate}}<br><small *ngIf="i.overdue" class="warn">Overdue</small><small *ngIf="owner && i.lastReminderAt" class="muted"><br>Reminded {{i.lastReminderAt|date:'d MMM'}}</small></td>
-    <td><strong>₹{{i.amount|number:'1.0-0'}}</strong><br><small>paid ₹{{i.amountPaid|number:'1.0-0'}}</small></td>
+    <td><strong>₹{{i.amount|number:'1.0-0'}}</strong><br><small *ngIf="i.lateFee>0" class="warn">incl. ₹{{i.lateFee|number:'1.0-0'}} late fee</small><small>paid ₹{{i.amountPaid|number:'1.0-0'}}</small></td>
     <td><span class="chip" [ngClass]="i.status">{{i.status.replace('_',' ')}}</span></td>
     <td><div class="actions"><button *ngIf="i.balance>0" (click)="pay(i)">{{owner?'Record payment':'Simulate payment'}}</button><button *ngIf="owner && i.balance>0 && i.status!=='VOID'" class="secondary" (click)="remind(i)">Send reminder</button><button *ngIf="!owner && i.balance>0" (click)="sandboxPay(i)">{{payMode==='LIVE'?'Pay with Razorpay':'Razorpay test checkout'}}</button></div></td>
    </tr></tbody>

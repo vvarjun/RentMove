@@ -32,6 +32,7 @@ public class PrivatePhotos {
  private final byte[] key;
  private final Clock clock;
 
+ @org.springframework.beans.factory.annotation.Autowired
  public PrivatePhotos(JdbcTemplate jdbc, @Value("${app.jwt-secret}") String secret) {
   this(jdbc, secret, Clock.systemUTC());
  }

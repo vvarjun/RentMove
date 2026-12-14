@@ -109,7 +109,8 @@ import java.util.List;
   calendar.requireFree(a.property.id,view.proposedStart(),view.proposedEnd(),null);
   AgreementService.CreateRequest next=new AgreementService.CreateRequest(a.property.id,a.tenant.email,
     a.rentAmount,a.depositAmount,a.billingDay,view.proposedStart(),view.proposedEnd(),Agreement.TermType.LONG_TERM,
-    "Renewal of agreement #"+a.id+". A fresh agreement and stamp duty are required for this term.");
+    "Renewal of agreement #"+a.id+". A fresh agreement and stamp duty are required for this term.",
+    a.lateFeeType,a.lateFeeValue,a.lateFeeGraceDays,a.noticeDays);
   var created=agreementService.create(a.owner,next);
   agreementService.send(created.id(),a.owner);
   jdbc.update("update agreement_renewals set status='APPROVED',decided_at=now(),decided_by=?,new_agreement_id=? where id=? and status='PENDING'",

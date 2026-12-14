@@ -168,7 +168,9 @@ def agreement_document(agreement_id: int, request: Request, user: Principal = De
             property_type=row["property_type"], locality=row["locality"], city=row["city"], state=row["state"],
             area_sqft=row["area_sqft"], start_date=row["start_date"], end_date=row["end_date"],
             rent_amount=row["rent_amount"], deposit_amount=row["deposit_amount"], billing_day=row["billing_day"],
-            owner_conditions=row["owner_conditions"], tenant_requests=row["tenant_requests"]),
+            owner_conditions=row["owner_conditions"], tenant_requests=row["tenant_requests"],
+            late_fee_type=row["late_fee_type"], late_fee_value=row["late_fee_value"],
+            late_fee_grace_days=row["late_fee_grace_days"], notice_days=row["notice_days"]),
             layout=layout, paper=paper, stamp_space_mm=stamp_space_mm)
     except AgreementError as e:
         raise HTTPException(422, str(e))

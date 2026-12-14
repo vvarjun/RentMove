@@ -21,9 +21,10 @@ public class DailyJobs {
  private static final Logger log = LoggerFactory.getLogger(DailyJobs.class);
  private final boolean enabled;
  private final DepositService deposits;
+ private final TenancyService tenancies;
 
- public DailyJobs(@Value("${app.jobs.enabled:true}") boolean enabled, DepositService deposits) {
-  this.enabled = enabled; this.deposits = deposits;
+ public DailyJobs(@Value("${app.jobs.enabled:true}") boolean enabled, DepositService deposits, TenancyService tenancies) {
+  this.enabled = enabled; this.deposits = deposits; this.tenancies = tenancies;
  }
 
  @Scheduled(cron = "${app.jobs.cron:0 30 9 * * *}", zone = "Asia/Kolkata")
@@ -34,6 +35,9 @@ public class DailyJobs {
  /** Runs every step for the given day and returns how much each did. */
  public Map<String, Integer> run(LocalDate today) {
   Map<String, Integer> done = new LinkedHashMap<>();
+  step(done, "upcomingInvoices", today, tenancies::generateUpcomingInvoices);
+  step(done, "lateFees", today, tenancies::applyLateFees);
+  step(done, "renewalOffers", today, tenancies::offerRenewals);
   step(done, "depositRefundReminders", today, deposits::remindOverdueRefunds);
   return done;
  }

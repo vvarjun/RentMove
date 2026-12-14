@@ -29,7 +29,19 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
  public record CreateRequest(@NotNull Long propertyId,@NotBlank @Email String tenantEmail,@NotNull @DecimalMin("1") BigDecimal rentAmount,
                              @DecimalMin("0") BigDecimal depositAmount,@Min(1) @Max(28) Integer billingDay,
                              @NotNull LocalDate startDate,LocalDate endDate,Agreement.TermType termType,
-                             @Size(max=2000) String notes){}
+                             @Size(max=2000) String notes,
+                             Agreement.LateFeeType lateFeeType,@DecimalMin("0") BigDecimal lateFeeValue,
+                             @Min(0) @Max(30) Integer lateFeeGraceDays,@Min(0) @Max(90) Integer noticeDays){
+  /** Without late-fee or notice terms (no late fee, 30 days' notice). */
+  public CreateRequest(Long propertyId,String tenantEmail,BigDecimal rentAmount,BigDecimal depositAmount,Integer billingDay,
+                       LocalDate startDate,LocalDate endDate,Agreement.TermType termType,String notes){
+   this(propertyId,tenantEmail,rentAmount,depositAmount,billingDay,startDate,endDate,termType,notes,null,null,null,null);
+  }
+ }
+ /** Late fee and notice terms, and any notice given, as shown on the agreement. */
+ public record Terms(String lateFeeType,BigDecimal lateFeeValue,int lateFeeGraceDays,String lateFeeText,int noticeDays,
+                     Instant noticeGivenAt,String noticeGivenBy,String noticeReason,LocalDate moveOutDate,LocalDate originalEndDate,
+                     LocalDate earliestMoveOut){}
  public record MandateRequest(@NotNull DebitMandate.Method method,@DecimalMin("1") BigDecimal maxAmount){}
  public record StayRequest(@NotNull Long propertyId,@NotNull LocalDate startDate,LocalDate endDate,@NotNull Agreement.TermType termType,
                            @Size(max=2000) String tenantRequests,@NotNull @AssertTrue Boolean acceptOwnerTerms,
@@ -40,7 +52,7 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
                     BigDecimal commissionPercent,BigDecimal commissionAmount,String commissionStatus,
                     boolean autoDebitEnabled,String mandateMethod,String mandateReference,String notes,
                      Instant createdAt,Instant signedAt,Instant terminatedAt,String ownerTermsSnapshot,String tenantRequests,Instant tenantTermsAcceptedAt,
-                     String signatureMode,String verificationCode,String state,StampDuty.Estimate stampDuty){}
+                     String signatureMode,String verificationCode,String state,StampDuty.Estimate stampDuty,Terms terms){}
 
  @Transactional public List<View> mine(AppUser user){
   List<Agreement> list=user.role==AppUser.Role.OWNER
@@ -73,6 +85,12 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
   a.rentAmount=scale(r.rentAmount());a.depositAmount=r.depositAmount()==null?BigDecimal.ZERO.setScale(2):scale(r.depositAmount());
   a.billingDay=r.billingDay()==null?Math.min(r.startDate().getDayOfMonth(),28):r.billingDay();
   a.startDate=r.startDate();a.endDate=r.endDate();a.notes=r.notes();
+  Agreement.LateFeeType feeType=r.lateFeeType()==null?Agreement.LateFeeType.NONE:r.lateFeeType();
+  int grace=r.lateFeeGraceDays()==null?5:r.lateFeeGraceDays();
+  String feeProblem=TenancyRules.checkLateFee(feeType,r.lateFeeValue(),grace,a.rentAmount);
+  if(feeProblem!=null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,feeProblem);
+  a.lateFeeType=feeType;a.lateFeeValue=feeType==Agreement.LateFeeType.NONE?BigDecimal.ZERO.setScale(2):scale(r.lateFeeValue());
+  a.lateFeeGraceDays=grace;a.noticeDays=r.noticeDays()==null?30:r.noticeDays();
   a.commissionPercent=pricing.commissionPercent(owner.id);a.commissionAmount=pricing.commissionFor(owner.id,a.rentAmount);
   a.commissionStatus=Agreement.CommissionStatus.PENDING;a.autoDebitEnabled=false;
   return view(agreements.saveAndFlush(a));
@@ -239,7 +257,22 @@ import java.util.List; import java.util.Locale; import java.util.UUID;
      a.createdAt,a.signedAt,a.terminatedAt,a.ownerTermsSnapshot,a.tenantRequests,a.tenantTermsAcceptedAt,
      a.signatureMode,a.verificationCode,a.property.state,
      a.termType==Agreement.TermType.LONG_TERM&&a.startDate!=null&&(a.endDate==null||!a.endDate.isBefore(a.startDate))
-       ?StampDuty.lease(a.property.state,a.startDate,a.endDate):null);
+       ?StampDuty.lease(a.property.state,a.startDate,a.endDate):null,
+     terms(a));
+ }
+
+ static Terms terms(Agreement a){
+  return new Terms(a.lateFeeType.name(),a.lateFeeValue,a.lateFeeGraceDays,lateFeeText(a),a.noticeDays,a.noticeGivenAt,
+    a.noticeGivenBy==null?null:a.noticeGivenBy.name,a.noticeReason,a.moveOutDate,a.originalEndDate,
+    TenancyRules.earliestMoveOut(LocalDate.now(DepositRules.INDIA),a.noticeDays));
+ }
+
+ /** The late-fee term in words, as printed on the agreement. */
+ public static String lateFeeText(Agreement a){
+  if(a.lateFeeType==Agreement.LateFeeType.NONE)return "No late fee";
+  String fee=a.lateFeeType==Agreement.LateFeeType.FLAT?"Rs "+a.lateFeeValue.setScale(0,RoundingMode.HALF_UP).toPlainString()
+    :a.lateFeeValue.stripTrailingZeros().toPlainString()+"% of the month's rent";
+  return fee+", charged once if rent is unpaid "+a.lateFeeGraceDays+" day"+(a.lateFeeGraceDays==1?"":"s")+" after the due date";
  }
 
  /** Long-term agreements are fixed 11-month terms. Renewal creates a fresh agreement. */

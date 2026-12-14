@@ -46,14 +46,15 @@ public class DemoDataSeeder implements ApplicationRunner {
  private final InspectionService inspections;
  private final MaintenanceService maintenance;
  private final JdbcTemplate jdbc;
+ private final TenancyService tenancies;
 
  public DemoDataSeeder(UserRepository users,PropertyRepository properties,EnquiryRepository enquiries,PasswordEncoder passwords,
                        AgreementService agreements,BillingService billing,SubscriptionService subscriptions,
                        DepositService deposits,InspectionService inspections,MaintenanceService maintenance,
-                       JdbcTemplate jdbc){
+                       JdbcTemplate jdbc,TenancyService tenancies){
   this.users=users;this.properties=properties;this.enquiries=enquiries;this.passwords=passwords;
   this.agreements=agreements;this.billing=billing;this.subscriptions=subscriptions;
-  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;this.jdbc=jdbc;
+  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;this.jdbc=jdbc;this.tenancies=tenancies;
  }
 
  @Override public void run(ApplicationArguments args){
@@ -107,7 +108,8 @@ public class DemoDataSeeder implements ApplicationRunner {
   AgreementService.View longTerm=agreements.create(owner,new AgreementService.CreateRequest(
     kochi.id,TENANT_EMAIL,new BigDecimal("22000"),new BigDecimal("44000"),5,
     today.minusMonths(2).withDayOfMonth(1),today.minusMonths(2).withDayOfMonth(1).plusMonths(11).minusDays(1),Agreement.TermType.LONG_TERM,
-    "11-month tenancy. Rent due on the 5th. Water and electricity billed separately."));
+    "11-month tenancy. Rent due on the 5th. Water and electricity billed separately.",
+    Agreement.LateFeeType.FLAT,new BigDecimal("500"),5,30));
   agreements.send(longTerm.id(),owner);
   agreements.activateDemo(longTerm.id(),tenant);
 
@@ -125,6 +127,8 @@ public class DemoDataSeeder implements ApplicationRunner {
    backdate("DEMO-RENT-001",oldest.dueDate().minusDays(1));
    backdate("DEMO-RENT-002",next.dueDate().plusDays(3));
   }
+  // The demo tenancy has a Rs 500 late fee after 5 days' grace; charge it on the overdue invoices.
+  tenancies.applyLateFees(today);
 
   BillingService.BillView electricity=billing.createBill(owner,new BillingService.NewBill(
     longTerm.id(),UtilityBill.BillType.ELECTRICITY,"KSEB","KSEB-DEMO-2401",

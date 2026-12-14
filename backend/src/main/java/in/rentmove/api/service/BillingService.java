@@ -28,7 +28,8 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
  public record InvoiceView(Long id,String invoiceNumber,Long agreementId,Long propertyId,String propertyTitle,String tenantName,
                            String tenantEmail,String ownerName,LocalDate periodStart,LocalDate periodEnd,LocalDate dueDate,
                            BigDecimal amount,BigDecimal amountPaid,BigDecimal balance,String status,boolean overdue,
-                           Instant paidAt,Instant createdAt,Instant lastReminderAt,boolean remindersEnabled){}
+                           Instant paidAt,Instant createdAt,Instant lastReminderAt,boolean remindersEnabled,
+                           BigDecimal lateFee,LocalDate lateFeeAppliedOn){}
  public record BillView(Long id,Long agreementId,Long propertyId,String propertyTitle,String billType,String provider,
                         String billNumber,LocalDate periodStart,LocalDate periodEnd,LocalDate dueDate,BigDecimal amount,
                         String status,boolean overdue,String tenantName,String tenantEmail,String ownerName,String note,
@@ -45,6 +46,14 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
                        @NotNull @DecimalMin("1") BigDecimal amount,@Size(max=1000) String note){}
  public record AutoDebitAttempt(String kind,Long id,String label,BigDecimal amount,String status,String message){}
  public record AutoDebitResult(int paid,BigDecimal total,List<AutoDebitAttempt> attempts){}
+
+ /** Rent for the days from {@code start} to {@code end} (inclusive) of the month beginning on {@code start}. */
+ public static BigDecimal proratedRent(BigDecimal rent,LocalDate start,LocalDate end){
+  LocalDate fullEnd=start.plusMonths(1).minusDays(1);
+  if(!end.isBefore(fullEnd))return money(rent);
+  long days=ChronoUnit.DAYS.between(start,end)+1,fullDays=ChronoUnit.DAYS.between(start,fullEnd)+1;
+  return money(rent.multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(fullDays),4,RoundingMode.HALF_UP));
+ }
 
  @Transactional public void generateInvoices(Agreement agreement,LocalDate through){
   if(agreement.status!=Agreement.Status.ACTIVE||agreement.startDate==null)return;
@@ -234,7 +243,8 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   String state=inv.status==RentInvoice.Status.VOID?"VOID":balance.signum()<=0?"PAID":overdue?"OVERDUE":inv.amountPaid.signum()>0?"PARTIALLY_PAID":"ISSUED";
   return new InvoiceView(inv.id,inv.invoiceNumber,inv.agreement.id,inv.agreement.property.id,inv.agreement.property.title,
     inv.tenant.name,inv.tenant.email,inv.owner.name,inv.periodStart,inv.periodEnd,inv.dueDate,inv.amount,inv.amountPaid,
-    balance,state,overdue,inv.paidAt,inv.createdAt,inv.lastReminderAt,inv.agreement.rentRemindersEnabled);
+    balance,state,overdue,inv.paidAt,inv.createdAt,inv.lastReminderAt,inv.agreement.rentRemindersEnabled,
+    inv.lateFee,inv.lateFeeAppliedOn);
  }
 
  private BillView billView(UtilityBill bill){
@@ -269,5 +279,5 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   return id!=null;
  }
  private String reference(String provided,String prefix){return provided==null||provided.isBlank()?prefix+"-"+UUID.randomUUID().toString().substring(0,6).toUpperCase():provided.trim();}
- private BigDecimal money(BigDecimal value){return value.setScale(2,RoundingMode.HALF_UP);}
+ private static BigDecimal money(BigDecimal value){return value.setScale(2,RoundingMode.HALF_UP);}
 }
