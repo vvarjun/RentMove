@@ -27,6 +27,14 @@ class RateLimiterTest {
   assertTrue(l.tryAcquire(FIVE_PER_MINUTE, "a", later) > 0);
  }
 
+ @Test void peekingDoesNotUseTheAllowance() {
+  RateLimiter l = new RateLimiter();
+  for (int i = 0; i < 10; i++) assertEquals(0, l.peek(FIVE_PER_MINUTE, "a", 0));
+  for (int i = 0; i < 5; i++) l.tryAcquire(FIVE_PER_MINUTE, "a", 0);
+  assertEquals(12, l.peek(FIVE_PER_MINUTE, "a", 0));
+  assertEquals(0, l.peek(FIVE_PER_MINUTE, "a", 12_000));
+ }
+
  @Test void forgetsIdleBuckets() {
   RateLimiter l = new RateLimiter();
   l.tryAcquire(FIVE_PER_MINUTE, "a", 0);

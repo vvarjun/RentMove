@@ -164,7 +164,13 @@ Never present a sandbox record as legally signed, stamped or verified.
 
 ### Temporary public preview
 
-Keep the API and UI running, then expose the UI (the UI proxies `/api` to the backend).
+Keep the API and UI running, then expose the UI (the UI proxies `/api` to the backend). Start the API with demo data and with forwarded headers turned on, so that rate limits and the audit log see each visitor's address rather than the proxy's:
+
+```bash
+cd backend && DEMO_DATA=true FORWARD_HEADERS_STRATEGY=native mvn spring-boot:run
+```
+
+Without `FORWARD_HEADERS_STRATEGY=native`, every visitor appears as `127.0.0.1` and shares one allowance of 20 sign-ins per 10 minutes.
 
 **Current setup — Cloudflare quick tunnel (free, URL changes on restart):**
 
@@ -317,7 +323,7 @@ To add clearly labelled short-stay demo listings to an existing demo database, r
 
 - **Sessions** — short-lived access tokens with rotating refresh tokens and reuse detection (see *Demo listings and browser session* above). Only a SHA-256 of each refresh token is stored.
 - **Rate limits** — nginx limits raw request rates per IP. The API adds limits nginx cannot apply:
-  - 8 sign-in attempts per account per 15 minutes, from any number of addresses;
+  - 8 failed sign-ins per account per 15 minutes, from any number of addresses (successful sign-ins don't count, and the shared demo accounts are exempt while `DEMO_DATA` is on, so visitors cannot lock each other out);
   - 20 sign-ins per IP per 10 minutes, and 5 sign-ups per IP per hour;
   - 60 uploads and 20 enquiries per user per hour.
 

@@ -32,6 +32,16 @@ public final class RateLimiter {
   }
  }
 
+ /** Seconds until a request would be allowed, without taking one. 0 when allowed now. */
+ public long peek(Rule rule, String key, long nowMillis) {
+  Bucket b = buckets.get(rule.name() + '|' + key);
+  if (b == null) return 0;
+  synchronized (b) {
+   double tokens = Math.min(rule.capacity(), b.tokens + Math.max(0, nowMillis - b.updated) * rule.perMilli());
+   return tokens >= 1 ? 0 : Math.max(1, (long) Math.ceil((1 - tokens) / rule.perMilli() / 1000));
+  }
+ }
+
  int size() { return buckets.size(); }
 
  /** Forgets buckets idle long enough to have refilled; they would start full anyway. */

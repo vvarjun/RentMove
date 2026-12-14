@@ -5,6 +5,7 @@ import in.rentmove.api.repo.UserRepository;
 import in.rentmove.api.security.RateLimits;
 import in.rentmove.api.security.SessionTokens;
 import in.rentmove.api.service.AuditLog;
+import in.rentmove.api.service.DemoDataSeeder;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -28,12 +29,14 @@ import java.util.Optional;
  public record Token(String token, String name, String role, String email, String provider) {}
 
  private final UserRepository users; private final PasswordEncoder passwords; private final SessionTokens sessions;
- private final RateLimits limits; private final AuditLog audit; private final MeterRegistry meters;
+ private final RateLimits limits; private final AuditLog audit; private final MeterRegistry meters; private final boolean demoData;
  /** Compared against when the email is unknown, so a wrong email takes as long as a wrong password. */
  private final String dummyHash;
 
- public AuthController(UserRepository users, PasswordEncoder passwords, SessionTokens sessions, RateLimits limits, AuditLog audit, MeterRegistry meters) {
+ public AuthController(UserRepository users, PasswordEncoder passwords, SessionTokens sessions, RateLimits limits, AuditLog audit, MeterRegistry meters,
+                       @org.springframework.beans.factory.annotation.Value("${app.demo-data:false}") boolean demoData) {
   this.users = users; this.passwords = passwords; this.sessions = sessions; this.limits = limits; this.audit = audit; this.meters = meters;
+  this.demoData = demoData;
   this.dummyHash = passwords.encode("not-a-real-password-" + System.nanoTime());
  }
 
@@ -49,8 +52,10 @@ import java.util.Optional;
 
  @PostMapping("/login") public ResponseEntity<Token> login(@Valid @RequestBody Login r) {
   String email = r.email().toLowerCase(Locale.ROOT);
-  // Guesses against one account are limited however many addresses they come from.
-  long wait = limits.check(RateLimits.LOGIN_ACCOUNT, email);
+  // Wrong passwords for one account are limited however many addresses they come from. The shared demo
+  // accounts are exempt while demo data is on, so one visitor cannot lock the others out.
+  boolean limited = !(demoData && DemoDataSeeder.isDemoAccount(email));
+  long wait = limited ? limits.peek(RateLimits.LOGIN_ACCOUNT, email) : 0;
   if (wait > 0) {
    audit.record("auth.rate_limited", null, email, "rule", RateLimits.LOGIN_ACCOUNT.name(), "Too many sign-in attempts for this account");
    throw new RateLimits.Limited(wait);
@@ -59,6 +64,7 @@ import java.util.Optional;
   boolean ok = passwords.matches(r.password(), found.map(u -> u.passwordHash).orElse(dummyHash)) && found.isPresent();
   meters.counter("rentmove.auth.logins", "outcome", ok ? "success" : "failure").increment();
   if (!ok) {
+   if (limited) limits.check(RateLimits.LOGIN_ACCOUNT, email);
    audit.record("auth.login_failed", null, email, found.isPresent() ? "user" : null, found.map(u -> String.valueOf(u.id)).orElse(null),
      found.isPresent() ? "Wrong password" : "No account with this email");
    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");

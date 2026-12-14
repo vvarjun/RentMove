@@ -33,6 +33,8 @@ public class DemoDataSeeder implements ApplicationRunner {
  public static final String OWNER_EMAIL="demo.owner@rentmove.local";
  public static final String TENANT_EMAIL="demo.tenant@rentmove.local";
  public static final String TENANT2_EMAIL="demo.tenant2@rentmove.local";
+ /** The shared accounts printed on the login page; anyone with the demo link signs in with them. */
+ public static boolean isDemoAccount(String email){return OWNER_EMAIL.equals(email)||TENANT_EMAIL.equals(email)||TENANT2_EMAIL.equals(email);}
  private static final String PASSWORD="password123";
 
  private final UserRepository users;

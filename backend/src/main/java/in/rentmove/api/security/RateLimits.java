@@ -16,6 +16,7 @@ import java.time.Duration;
 @Component
 public class RateLimits {
  public static final RateLimiter.Rule LOGIN_IP = new RateLimiter.Rule("login-ip", 20, Duration.ofMinutes(10));
+ /** Failed sign-ins only: signing in successfully never uses up the allowance. */
  public static final RateLimiter.Rule LOGIN_ACCOUNT = new RateLimiter.Rule("login-account", 8, Duration.ofMinutes(15));
  public static final RateLimiter.Rule SIGNUP_IP = new RateLimiter.Rule("signup-ip", 5, Duration.ofHours(1));
  public static final RateLimiter.Rule REFRESH_IP = new RateLimiter.Rule("refresh-ip", 60, Duration.ofMinutes(10));
@@ -43,6 +44,11 @@ public class RateLimits {
   long wait = limiter.tryAcquire(rule, key, System.currentTimeMillis());
   if (wait > 0) meters.counter("rentmove.ratelimit.rejected", "rule", rule.name()).increment();
   return wait;
+ }
+
+ /** Seconds to wait before the next request under this rule, without counting one. */
+ public long peek(RateLimiter.Rule rule, String key) {
+  return enabled ? limiter.peek(rule, key, System.currentTimeMillis()) : 0;
  }
 
  public void enforce(RateLimiter.Rule rule, String key) {
