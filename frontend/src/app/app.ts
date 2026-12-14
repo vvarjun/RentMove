@@ -14,7 +14,14 @@ import { DocumentsComponent } from './documents';
 import { MaintenanceComponent } from './maintenance';
 import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, touch, startSessionWatch, idleLimitMs } from './session';
 declare const Razorpay:any;
-export interface Listing { id:number;title:string;description:string;city:string;locality:string;state:string;category:string;propertyType:string;price:number;areaSqft:number;imageUrl:string;images:string[];status:string;ownerName:string;stayType:string;availableFrom:string|null;availableUntil:string|null;securityDeposit:number|null;rentalConditions:string|null;nightlyRate:number|null;nextAvailableDate?:string|null;premiumOwner?:boolean; }
+/** A listing photo's 480px thumbnail when RentMove stores it; Unsplash photos are asked for at card size. */
+export function thumbUrl(url:string):string{
+ const m=/^\/api\/uploads\/files\/([a-f0-9]{32})\.(jpg|png|webp|gif)$/.exec(url||'');
+ if(m)return `/api/uploads/files/${m[1]}-w480.jpg`;
+ if(/^https:\/\/images\.unsplash\.com\//.test(url||''))return url.replace(/([?&])w=\d+/,'$1w=640').replace(/^([^?]*)$/,'$1?w=640&q=70&auto=format');
+ return url;
+}
+export interface Listing { id:number;title:string;description:string;city:string;locality:string;state:string;category:string;propertyType:string;price:number;areaSqft:number;imageUrl:string;images:string[];status:string;ownerName:string;stayType:string;availableFrom:string|null;availableUntil:string|null;securityDeposit:number|null;rentalConditions:string|null;nightlyRate:number|null;verifiedOwner?:boolean;distanceKm?:number|null;latitude?:number|null;longitude?:number|null;locationPinned?:boolean;nextAvailableDate?:string|null;premiumOwner?:boolean; }
 export const authInterceptor:HttpInterceptorFn=(req,next)=>{
  const path=req.url.split('?')[0];
  const publicRequest=path.startsWith('/api/auth/')||(req.method==='GET'&&(path==='/api/properties'||/^\/api\/properties\/\d+$/.test(path)||path.startsWith('/api/verify/')));
@@ -121,7 +128,29 @@ export class AppComponent implements OnDestroy {
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],templateUrl:'./home.html'})
 export class HomeComponent {
  http=inject(HttpClient);owner=getRole()==='OWNER';items:Listing[]=[];plots:Listing[]=[];plotsLoading=true;city='';category='';type='';stayType='';startDate='';endDate='';appliedStartDate='';appliedEndDate='';appliedStayType='';error='';dateError='';page=0;hasMore=false;loading=true;private searchSequence=0;
- constructor(){this.load();this.loadPlots()}
+ constructor(){this.load();this.loadPlots();this.http.get<{name:string}[]>(`${api}/places`).subscribe({next:x=>this.places=x.map(p=>p.name),error:()=>{}});if(this.signedIn)this.loadSaved();}
+ // ---- distance search and saved searches
+ places:string[]=[];radius:number|null=null;geo:{lat:number;lng:number}|null=null;searchNote='';signedIn=!!getToken();
+ saved:{id:number;name:string;alerts:boolean;criteria:any}[]=[];
+ thumb=thumbUrl;
+ private place(){const c=this.city.trim().toLowerCase();return this.places.find(p=>p.toLowerCase()===c)||null;}
+ nearMe(){
+  if(this.geo){this.geo=null;this.load();return;}
+  if(!navigator.geolocation){this.searchNote='Your browser cannot share its location. Type a place instead.';return;}
+  this.searchNote='Finding you…';
+  navigator.geolocation.getCurrentPosition(pos=>{this.geo={lat:+pos.coords.latitude.toFixed(4),lng:+pos.coords.longitude.toFixed(4)};this.city='';this.searchNote='';this.load();},
+   ()=>this.searchNote='Location was not shared. Type a place instead, such as Kakkanad.',{timeout:10000,maximumAge:600000});
+ }
+ private criteria(){const near=this.radius?this.place():null;
+  return {city:near?null:(this.city.trim()||null),near,radiusKm:near?this.radius:null,category:this.category||null,type:this.type||null,stayType:this.stayType||null};}
+ loadSaved(){this.http.get<any[]>(`${api}/saved-searches`).subscribe({next:x=>this.saved=x,error:()=>this.saved=[]});}
+ saveSearch(){
+  if(this.radius&&!this.place()){this.searchNote='Choose a place from the list to save a distance search.';return;}
+  this.http.post<any>(`${api}/saved-searches`,{criteria:this.criteria(),alerts:true}).subscribe({next:s=>{this.saved=[s,...this.saved];this.searchNote=`Saved. We'll email you when new listings match "${s.name}".`;},error:e=>this.searchNote=e.error?.detail||'Could not save the search.'});
+ }
+ applySaved(s:any){const c=s.criteria;this.geo=null;this.city=c.near||c.city||'';this.radius=c.radiusKm||null;this.category=c.category||'';this.type=c.type||'';this.stayType=c.stayType||'';this.startDate='';this.endDate='';this.load();}
+ toggleAlerts(s:any){const on=!s.alerts;this.http.patch(`${api}/saved-searches/${s.id}`,{alerts:on}).subscribe({next:()=>s.alerts=on,error:()=>{}});}
+ deleteSaved(s:any){this.http.delete(`${api}/saved-searches/${s.id}`).subscribe({next:()=>this.saved=this.saved.filter(x=>x.id!==s.id),error:()=>{}});}
  loadPlots(){const q=new URLSearchParams({type:'PLOT',page:'0'});this.http.get<Listing[]>(`${api}/properties?${q}`).subscribe({next:x=>{this.plots=x;this.plotsLoading=false},error:()=>{this.plots=[];this.plotsLoading=false}})}
  browsePlots(){this.category='';this.type='PLOT';this.stayType='';this.startDate='';this.endDate='';this.dateError='';this.changeStayType();document.getElementById('homes')?.scrollIntoView({behavior:'smooth',block:'start'});}
  changeStayType(){if(this.stayType){this.category='RENT';}if(this.stayType==='LONG_TERM'){this.startDate='';this.endDate='';this.dateError='';}this.load();}
@@ -130,7 +159,11 @@ export class HomeComponent {
   if(this.startDate&&!this.endDate){this.dateError='Choose a Through date as well as a From date.';this.loading=false;return;}
   if(!this.startDate&&this.endDate){this.dateError='Choose a From date as well as a Through date.';this.loading=false;return;}
   if(this.startDate&&this.endDate&&this.startDate>this.endDate){this.dateError='The Through date must be on or after the From date.';this.loading=false;return;}
-  const q=new URLSearchParams();q.set('page',String(page));if(this.city)q.set('city',this.city);if(this.category)q.set('category',this.category);if(this.type)q.set('type',this.type);if(this.stayType)q.set('stayType',this.stayType);
+  const q=new URLSearchParams();q.set('page',String(page));
+  if(this.geo){q.set('lat',String(this.geo.lat));q.set('lng',String(this.geo.lng));q.set('radiusKm',String(this.radius||10));}
+  else if(this.radius){const near=this.place();if(!near){this.searchNote='Choose a place from the list to search by distance, such as Kakkanad.';this.loading=false;return;}q.set('near',near);q.set('radiusKm',String(this.radius));}
+  else if(this.city)q.set('city',this.city);
+  this.searchNote='';if(this.category)q.set('category',this.category);if(this.type)q.set('type',this.type);if(this.stayType)q.set('stayType',this.stayType);
   const appliedStart=this.startDate,appliedEnd=this.endDate,appliedStay=this.stayType;
   if(appliedStart&&appliedEnd){q.set('startDate',appliedStart);q.set('endDate',appliedEnd)}
   this.http.get<Listing[]>(`${api}/properties?${q}`,{observe:'response'}).subscribe({next:x=>{if(sequence!==this.searchSequence)return;this.items=x.body||[];this.page=page;this.appliedStartDate=appliedStart;this.appliedEndDate=appliedEnd;this.appliedStayType=appliedStay;this.hasMore=x.headers.get('X-Has-More')==='true';this.loading=false;this.error=''},error:e=>{if(sequence===this.searchSequence){this.loading=false;this.error=e.error?.detail||'Could not load listings. Is the backend running?'}}});
@@ -388,14 +421,20 @@ export class DashboardComponent {
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`<main class="wrap narrow"><a routerLink="/dashboard">← Dashboard</a><h1>{{id ? 'Edit property' : 'List a property'}}</h1><form class="panel form" (ngSubmit)="save()"><input name="title" [(ngModel)]="p.title" placeholder="Property title" required><textarea name="description" [(ngModel)]="p.description" placeholder="Description" required></textarea><input name="city" [(ngModel)]="p.city" placeholder="City" required><input name="locality" [(ngModel)]="p.locality" placeholder="Locality"><input name="state" [(ngModel)]="p.state" placeholder="State"><select name="category" [(ngModel)]="p.category"><option>RENT</option><option>SALE</option></select><select name="propertyType" [(ngModel)]="p.propertyType"><option>APARTMENT</option><option>HOUSE</option><option>ROOM</option><option>PLOT</option></select><input name="price" [(ngModel)]="p.price" type="number" min="1" placeholder="Price in INR" required><input name="areaSqft" [(ngModel)]="p.areaSqft" type="number" placeholder="Area (sq ft)">
 <div *ngIf="p.category==='RENT'" class="availability-fields"><label class="field-label" for="stayType">Stay type</label><select id="stayType" name="stayType" [(ngModel)]="p.stayType"><option value="UNSPECIFIED">Not specified</option><option value="SHORT_TERM">Short-term stays</option><option value="LONG_TERM">Long-term stays</option><option value="BOTH">Short and long term</option></select><label class="field-label" for="securityDeposit">Security deposit (₹)</label><input id="securityDeposit" name="securityDeposit" type="number" min="0" step="0.01" [(ngModel)]="p.securityDeposit" placeholder="Enter 0 if no deposit"><label class="field-label" for="rentalConditions">Owner conditions</label><textarea id="rentalConditions" name="rentalConditions" [(ngModel)]="p.rentalConditions" maxlength="2000" placeholder="Pets, occupancy, maintenance and other conditions"></textarea><div class="form-grid"><div><label class="field-label" for="availableFrom">Available from</label><input id="availableFrom" name="availableFrom" type="date" [(ngModel)]="p.availableFrom"></div><div><label class="field-label" for="availableUntil">Available through (inclusive)</label><input id="availableUntil" name="availableUntil" type="date" [(ngModel)]="p.availableUntil"></div></div><p class="muted">Set stay type and deposit to accept direct requests. Set both dates to appear in date-filtered searches.</p></div>
 <div *ngIf="p.category==='RENT' && p.propertyType!=='PLOT' && (p.stayType==='SHORT_TERM' || p.stayType==='BOTH')"><label class="field-label" for="nightlyRate">Short-stay nightly rate (₹)</label><input id="nightlyRate" name="nightlyRate" type="number" min="0.01" step="0.01" [(ngModel)]="p.nightlyRate" placeholder="Price per night"><p class="muted">Separate from monthly rent. Instant booking is not yet available.</p></div>
+<fieldset class="pin-fields"><legend>Map pin (optional)</legend><p class="muted">Without a pin, distance search places the listing at the centre of its locality or city. Add one for "near me" results to be exact.</p>
+<div class="pin-row"><label>Latitude<input name="latitude" type="number" step="0.0001" min="6" max="37" [(ngModel)]="p.latitude" placeholder="10.0159"></label><label>Longitude<input name="longitude" type="number" step="0.0001" min="68" max="98" [(ngModel)]="p.longitude" placeholder="76.3419"></label>
+<button type="button" class="secondary" (click)="pinHere()">Use my location</button><button type="button" class="link" *ngIf="p.latitude!=null||p.longitude!=null" (click)="p.latitude=null;p.longitude=null">Remove pin</button></div><p class="muted" *ngIf="pinNote">{{pinNote}}</p></fieldset>
 <label class="field-label">Property photos</label>
 <div class="upload-box"><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple (change)="onFiles($event)" [disabled]="uploading"><p class="muted">Upload up to 10 photos (JPG, PNG, WebP or GIF, max 8 MB each). The first photo becomes the cover.</p><p *ngIf="uploading" class="notice">Uploading photos…</p><p *ngIf="uploadError" class="error">{{uploadError}}</p><div class="thumb-row" *ngIf="imageUrls.length"><div *ngFor="let img of imageUrls; let i=index"><img [src]="img" alt="Property photo" width="96" height="68" style="object-fit:cover"><div><button type="button" (click)="cover(i)" [disabled]="i===0">{{i===0 ? 'Cover' : 'Set cover'}}</button><button type="button" (click)="remove(i)">Remove</button></div></div></div></div>
 <label class="field-label">Or paste an image URL</label><input name="imageUrl" [(ngModel)]="p.imageUrl" placeholder="https://... (optional if you uploaded photos)">
 <button [disabled]="uploading || loading">{{id ? 'Save changes' : 'Publish listing'}}</button><p class="error">{{error}}</p></form></main>`})
 export class NewPropertyComponent {
  http=inject(HttpClient);router=inject(Router);route=inject(ActivatedRoute);id=this.route.snapshot.paramMap.get('id');loading=false;error='';uploadError='';uploading=false;imageUrls:string[]=[];
- p={title:'',description:'',city:'',locality:'',state:'Kerala',category:'RENT',propertyType:'APARTMENT',price:0,areaSqft:0,imageUrl:'',stayType:'UNSPECIFIED',availableFrom:'',availableUntil:'',securityDeposit:null as number|null,rentalConditions:'',nightlyRate:null as number|null};
- constructor(){if(this.id){this.loading=true;this.http.get<Listing>(`${api}/properties/mine/${this.id}`).subscribe({next:x=>{this.p={title:x.title,description:x.description,city:x.city,locality:x.locality||'',state:x.state,category:x.category,propertyType:x.propertyType,price:x.price,areaSqft:x.areaSqft,imageUrl:'',stayType:x.stayType||'UNSPECIFIED',availableFrom:x.availableFrom||'',availableUntil:x.availableUntil||'',securityDeposit:x.securityDeposit??null,rentalConditions:x.rentalConditions||'',nightlyRate:x.nightlyRate??null};this.imageUrls=x.images?.length?[...x.images]:(x.imageUrl?[x.imageUrl]:[]);this.loading=false},error:e=>{this.error=e.error?.detail||'Could not load listing.';this.loading=false}})}}
+ p={title:'',description:'',city:'',locality:'',state:'Kerala',category:'RENT',propertyType:'APARTMENT',price:0,areaSqft:0,imageUrl:'',stayType:'UNSPECIFIED',availableFrom:'',availableUntil:'',securityDeposit:null as number|null,rentalConditions:'',nightlyRate:null as number|null,latitude:null as number|null,longitude:null as number|null};
+ pinNote='';
+ pinHere(){if(!navigator.geolocation){this.pinNote='Your browser cannot share its location.';return;}this.pinNote='Finding you…';
+  navigator.geolocation.getCurrentPosition(pos=>{this.p.latitude=+pos.coords.latitude.toFixed(5);this.p.longitude=+pos.coords.longitude.toFixed(5);this.pinNote='Pinned where you are now. Only do this while standing at the property.';},()=>this.pinNote='Location was not shared. Type the coordinates instead.',{timeout:10000});}
+ constructor(){if(this.id){this.loading=true;this.http.get<Listing>(`${api}/properties/mine/${this.id}`).subscribe({next:x=>{this.p={title:x.title,description:x.description,city:x.city,locality:x.locality||'',state:x.state,category:x.category,propertyType:x.propertyType,price:x.price,areaSqft:x.areaSqft,imageUrl:'',stayType:x.stayType||'UNSPECIFIED',availableFrom:x.availableFrom||'',availableUntil:x.availableUntil||'',securityDeposit:x.securityDeposit??null,rentalConditions:x.rentalConditions||'',nightlyRate:x.nightlyRate??null,latitude:x.locationPinned?x.latitude??null:null,longitude:x.locationPinned?x.longitude??null:null};this.imageUrls=x.images?.length?[...x.images]:(x.imageUrl?[x.imageUrl]:[]);this.loading=false},error:e=>{this.error=e.error?.detail||'Could not load listing.';this.loading=false}})}}
  cover(index:number){const [img]=this.imageUrls.splice(index,1);this.imageUrls.unshift(img)}
  async onFiles(event:Event){
   const input=event.target as HTMLInputElement;const files=Array.from(input.files||[]);input.value='';
@@ -409,6 +448,7 @@ export class NewPropertyComponent {
  remove(index:number){this.imageUrls.splice(index,1);}
  save(){
   if(this.uploading){this.error='Please wait for the photo uploads to finish.';return;}
+  if((this.p.latitude==null)!==(this.p.longitude==null)){this.error='Give both latitude and longitude for the map pin, or remove it.';return;}
   const urls=[...this.imageUrls];if(this.p.imageUrl.trim())urls.push(this.p.imageUrl.trim());if(urls.length>10){this.error='A property can have at most 10 photos.';return;}
   const body={...this.p,imageUrls:urls,availableFrom:this.p.category==='RENT'?(this.p.availableFrom||null):null,availableUntil:this.p.category==='RENT'?(this.p.availableUntil||null):null,stayType:this.p.category==='RENT'?this.p.stayType:'UNSPECIFIED'};
   (this.id?this.http.put(`${api}/properties/${this.id}`,body):this.http.post(`${api}/properties`,body)).subscribe({

@@ -23,10 +23,12 @@ public class DailyJobs {
  private final DepositService deposits;
  private final TenancyService tenancies;
  private final MaintenanceService maintenance;
+ private final SavedSearchService savedSearches;
 
  public DailyJobs(@Value("${app.jobs.enabled:true}") boolean enabled, DepositService deposits, TenancyService tenancies,
-                  MaintenanceService maintenance) {
+                  MaintenanceService maintenance, SavedSearchService savedSearches) {
   this.enabled = enabled; this.deposits = deposits; this.tenancies = tenancies; this.maintenance = maintenance;
+  this.savedSearches = savedSearches;
  }
 
  @Scheduled(cron = "${app.jobs.cron:0 30 9 * * *}", zone = "Asia/Kolkata")
@@ -44,6 +46,7 @@ public class DailyJobs {
   // A run for a past or future date (admins testing) measures repair response times at the end of that day.
   step(done, "repairReminders", today, d -> maintenance.remindOverdue(d.equals(DepositService.today()) ? java.time.Instant.now()
     : d.atTime(23, 59).atZone(DepositRules.INDIA).toInstant()));
+  step(done, "savedSearchAlerts", today, savedSearches::sendAlerts);
   return done;
  }
 

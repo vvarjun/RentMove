@@ -233,7 +233,7 @@ footer{margin-top:40px;border-top:1px solid var(--line);background:var(--surface
 .home-lead{max-width:620px;margin:0;color:var(--ink-2);font-size:17px}
 
 .home-search{display:flex;flex-wrap:wrap;margin-top:28px;border:1px solid var(--line-strong);border-radius:var(--r-lg);background:var(--surface);overflow:hidden}
-.home-search-field{display:flex;flex:1 1 150px;flex-direction:column;gap:2px;min-width:0;padding:8px 12px;border-right:1px solid var(--line)}
+.home-search-field{display:flex;flex:1 1 120px;flex-direction:column;gap:2px;min-width:0;padding:8px 12px;border-right:1px solid var(--line)}
 .home-search-field span{font-size:12px;color:var(--muted)}
 .home-search-field input,.home-search-field select{min-height:0;padding:2px 22px 2px 0;border:0;border-radius:0;background-color:transparent;background-position:right 2px center;font-size:14px;font-weight:500;box-shadow:none}
 .home-search-field input:focus,.home-search-field select:focus{box-shadow:none}
@@ -599,3 +599,27 @@ img.thumb{width:56px;height:56px;border:1px solid var(--line)}
 .danger-text{color:var(--bad)}
 .tds-card{padding:14px 0;border-top:1px solid var(--line)}
 .tds-card:first-of-type{border-top:0;padding-top:0}
+
+/* Distance search, saved searches, verified owners */
+.home-search-narrow{flex:0 1 124px}
+.home-search-field:first-child{flex-basis:150px}
+.home-search-field input[type=date]{padding-right:0}
+.home-search-extras{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:10px}
+.home-search-extras .link,.saved-chip .link{border:0;background:none;padding:0;min-height:0;color:var(--accent);font-size:14px;font-weight:500}
+.saved-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:13px}
+.saved-chip .link{font-size:13px}
+.saved-bell,.saved-x{border:0;background:none;padding:0 2px;min-height:0;color:var(--muted);font-size:13px;line-height:1}
+.saved-bell.on{color:var(--accent)}
+.saved-x:hover{color:var(--bad)}
+.home-verified-badge{position:absolute;left:10px;bottom:10px;padding:3px 8px;border-radius:4px;background:#fff;color:var(--accent);font-size:12px;font-weight:600}
+.home-distance{color:var(--accent)}
+.pin-fields{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:14px 0}
+.pin-fields legend{padding:0 6px;font-weight:600}
+.pin-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.pin-row label{display:flex;flex-direction:column;gap:4px;width:150px}
+.pin-row .link{border:0;background:none;color:var(--accent);min-height:0}
+.admin-section{margin-top:28px}
+.admin-filter{display:inline-flex;align-items:center;gap:8px;margin:6px 0 12px}
+.admin-filter select{width:auto}
+table.data td input{max-width:220px;margin-right:6px}
+.table-scroll{overflow-x:auto}

@@ -16,6 +16,8 @@ spring:
 app:
   jwt-secret: ${JWT_SECRET:local-dev-secret-change-before-production-1234567890}
   cors-origin: ${CORS_ORIGIN:http://localhost:4200}
+  # Where people open RentMove; used for links in emails.
+  public-url: ${PUBLIC_URL:http://localhost:4200}
   upload-dir: ${UPLOAD_DIR:uploads}
   photos:
     # Leave PHOTOS_BUCKET empty to keep listing photos on local disk (upload-dir).

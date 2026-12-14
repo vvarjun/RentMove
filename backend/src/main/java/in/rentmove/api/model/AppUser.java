@@ -11,5 +11,6 @@ import jakarta.persistence.*;
  @Column(name="sms_reminders") public boolean smsReminders;
  @Column(name="whatsapp_reminders") public boolean whatsappReminders;
  @Column(name="messaging_consent_at") public java.time.Instant messagingConsentAt;
+ @Column(name="verified_at") public java.time.Instant verifiedAt;
  public enum Role { USER,OWNER,ADMIN }
 }
