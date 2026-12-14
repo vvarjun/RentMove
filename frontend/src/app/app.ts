@@ -3,13 +3,14 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
 import { firstValueFrom, timeout } from 'rxjs';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet, ActivatedRoute, Routes } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet, ActivatedRoute, Routes } from '@angular/router';
 import { RentalsComponent, InvoicesComponent, BillsComponent, PaymentsComponent, PremiumComponent, Agreement, Invoice, Bill } from './rental';
 import { VerifyComponent } from './verify';
 import { InsightsComponent, trackEvent } from './insights';
 import { AdminComponent } from './admin';
 import { DepositsComponent } from './deposits';
 import { ReportsComponent } from './reports';
+import { DocumentsComponent } from './documents';
 import { MaintenanceComponent } from './maintenance';
 import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, touch, startSessionWatch, idleLimitMs } from './session';
 declare const Razorpay:any;
@@ -24,8 +25,20 @@ const api='/api';
 @Component({selector:'app-root',standalone:true,imports:[RouterLink,RouterLinkActive,RouterOutlet,CommonModule,FormsModule],template:`
 <header class="site-header"><div class="header-inner"><a class="logo" [routerLink]="role?'/dashboard':'/'" aria-label="RentMove home"><span class="logo-mark" aria-hidden="true">R</span><span>RentMove</span></a>
 <nav aria-label="Main navigation"><ng-container *ngIf="role; else guestNav">
-<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='OWNER'||role==='USER'" routerLink="/reports" routerLinkActive="nav-active">Reports</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Moderation</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a><div class="account-menu" *ngIf="role">
-  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen" [attr.aria-expanded]="menuOpen" aria-haspopup="true">
+<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='OWNER'||role==='USER'" routerLink="/reports" routerLinkActive="nav-active">Reports</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Moderation</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a><div class="bell" *ngIf="role">
+  <button type="button" class="bell-trigger" (click)="toggleBell()" [attr.aria-expanded]="bellOpen" [attr.aria-label]="unread ? unread+' unread notifications' : 'Notifications'">
+   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
+   <span class="bell-count" *ngIf="unread">{{unread>9?'9+':unread}}</span>
+  </button>
+  <div class="bell-panel" *ngIf="bellOpen" role="dialog" aria-label="Notifications">
+   <div class="bell-head"><strong>Notifications</strong><button type="button" class="link" *ngIf="unread" (click)="readAll()">Mark all as read</button></div>
+   <p class="muted bell-empty" *ngIf="!bellItems.length">Nothing yet. Rent, repairs, deposits and agreement updates appear here.</p>
+   <button type="button" class="bell-item" *ngFor="let n of bellItems" [class.unread]="!n.read" (click)="openNotification(n)">
+    <strong>{{n.title}}</strong><span>{{n.body}}</span><small>{{n.createdAt|date:'d MMM, h:mm a'}}</small>
+   </button>
+  </div>
+ </div><div class="account-menu" *ngIf="role">
+  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen;bellOpen=false" [attr.aria-expanded]="menuOpen" aria-haspopup="true">
    <span class="account-avatar">{{initials}}</span><span class="account-name">{{displayName}}</span><span class="account-caret" aria-hidden="true">⌄</span>
   </button>
   <div class="account-dropdown" *ngIf="menuOpen" role="menu">
@@ -33,6 +46,7 @@ const api='/api';
    <button type="button" role="menuitem" (click)="openAccount()"><span aria-hidden="true">◉</span> Account details</button>
    <button type="button" role="menuitem" (click)="openSettings()"><span aria-hidden="true">⚙</span> Settings</button>
    <a role="menuitem" routerLink="/dashboard" (click)="menuOpen=false"><span aria-hidden="true">⌂</span> Dashboard</a>
+   <a role="menuitem" routerLink="/documents" (click)="menuOpen=false" *ngIf="role!=='ADMIN'"><span aria-hidden="true">▤</span> Documents</a>
    <div class="account-dropdown-divider"></div>
    <button type="button" role="menuitem" class="menu-logout" (click)="logout()"><span aria-hidden="true">↪</span> Log out</button>
   </div>
@@ -82,7 +96,16 @@ export class AppComponent implements OnDestroy {
  get initials(){return this.displayName.split(/[\s._-]+/).filter(Boolean).slice(0,2).map((x:string)=>x[0].toUpperCase()).join('')||'RM';}
  private emailFromToken(){const t=getToken();try{return JSON.parse(atob(t.split('.')[1]).replace(/-/g,'+').replace(/_/g,'/'))?.sub||'';}catch{return '';}}
  constructor(){if(getToken())this.stopWatch=startSessionWatch(()=>this.expire(),s=>{this.showIdleWarning=true;this.secondsLeft=s;},()=>{if(this.showIdleWarning)this.showIdleWarning=false;});}
- ngOnDestroy(){this.stopWatch?.();}
+ ngOnDestroy(){this.stopWatch?.();clearInterval(this.bellTimer);}
+ // Notification bell: refreshed on each page change and every minute while signed in.
+ private router=inject(Router);
+ unread=0;bellOpen=false;bellItems:{id:number;title:string;body?:string;link?:string;createdAt:string;read:boolean}[]=[];
+ private bellTimer:any=getToken()?setInterval(()=>this.refreshBell(),60000):undefined;
+ private bellSub=this.router.events.subscribe(e=>{if(e instanceof NavigationEnd){this.bellOpen=false;this.refreshBell();}});
+ refreshBell(){if(!getToken()||!this.role)return;this.http.get<{unread:number}>('/api/notifications/unread').subscribe({next:x=>this.unread=x.unread,error:()=>{}});}
+ toggleBell(){this.bellOpen=!this.bellOpen;this.menuOpen=false;if(this.bellOpen)this.http.get<{unread:number;items:any[]}>('/api/notifications?limit=15').subscribe({next:x=>{this.unread=x.unread;this.bellItems=x.items;},error:()=>{}});}
+ openNotification(n:{id:number;link?:string;read:boolean}){if(!n.read){n.read=true;this.unread=Math.max(0,this.unread-1);this.http.post(`/api/notifications/${n.id}/read`,{}).subscribe({error:()=>{}});}this.bellOpen=false;if(n.link)this.router.navigateByUrl(n.link);}
+ readAll(){this.http.post('/api/notifications/read-all',{}).subscribe({next:()=>{this.unread=0;this.bellItems.forEach(i=>i.read=true);},error:()=>{}});}
  private expire(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
  stay(){touch();this.showIdleWarning=false;}
  openAccount(){this.menuOpen=false;this.modal='account';this.settingsNotice='';}
@@ -430,4 +453,4 @@ export class EnquiriesComponent {
  refresh(){if(!this.selected)return;const id=this.selected.id;this.loading=true;this.http.get<ConversationMessage[]>(`${api}/enquiries/${id}/messages`).subscribe({next:x=>{if(this.selected?.id===id){this.messages=x;this.loading=false}},error:e=>{if(this.selected?.id===id){this.error=e.error?.detail||'Could not load messages.';this.loading=false}}})}
  send(){if(!this.selected||!this.reply.trim()||this.sending)return;const id=this.selected.id;const body=this.reply.trim();this.sending=true;this.error='';this.http.post<ConversationMessage>(`${api}/enquiries/${id}/messages`,{body}).subscribe({next:()=>{this.sending=false;if(this.selected?.id===id){this.reply='';this.refresh()}},error:e=>{this.sending=false;this.error=e.error?.detail||'Could not send your message.'}})}
 }
-export const routes:Routes=[{path:'',component:HomeComponent},{path:'property/:id',component:DetailComponent},{path:'login',component:AuthComponent},{path:'dashboard',component:DashboardComponent},{path:'new',component:NewPropertyComponent},{path:'edit/:id',component:NewPropertyComponent},{path:'calendar/:id',component:CalendarComponent},{path:'rentals',component:RentalsComponent},{path:'invoices',component:InvoicesComponent},{path:'bills',component:BillsComponent},{path:'payments',component:PaymentsComponent},{path:'premium',component:PremiumComponent},{path:'insights',component:InsightsComponent},{path:'admin',component:AdminComponent},{path:'deposits',component:DepositsComponent},{path:'reports',component:ReportsComponent},{path:'maintenance',component:MaintenanceComponent},{path:'messages',component:EnquiriesComponent},{path:'verify',component:VerifyComponent},{path:'verify/:code',component:VerifyComponent},{path:'enquiries',redirectTo:'messages',pathMatch:'full'},{path:'**',redirectTo:''}];
+export const routes:Routes=[{path:'',component:HomeComponent},{path:'property/:id',component:DetailComponent},{path:'login',component:AuthComponent},{path:'dashboard',component:DashboardComponent},{path:'new',component:NewPropertyComponent},{path:'edit/:id',component:NewPropertyComponent},{path:'calendar/:id',component:CalendarComponent},{path:'rentals',component:RentalsComponent},{path:'invoices',component:InvoicesComponent},{path:'bills',component:BillsComponent},{path:'payments',component:PaymentsComponent},{path:'premium',component:PremiumComponent},{path:'insights',component:InsightsComponent},{path:'admin',component:AdminComponent},{path:'deposits',component:DepositsComponent},{path:'reports',component:ReportsComponent},{path:'documents',component:DocumentsComponent},{path:'maintenance',component:MaintenanceComponent},{path:'messages',component:EnquiriesComponent},{path:'verify',component:VerifyComponent},{path:'verify/:code',component:VerifyComponent},{path:'enquiries',redirectTo:'messages',pathMatch:'full'},{path:'**',redirectTo:''}];

@@ -168,6 +168,17 @@ public class DemoDataSeeder implements ApplicationRunner {
     "Thanks for flagging it. A waterproofing contractor will check the outer wall.",
     "Joseph Waterproofing","+91 98470 12345",today.plusDays(2),null,null));
 
+  // The owner's saved tradespeople; the waterproofing contractor is already on the leak above.
+  jdbc.update("insert into vendors(owner_id,name,trade,phone,area,notes) values (?,?,?,?,?,?),(?,?,?,?,?,?)",
+    owner.id,"Joseph Waterproofing","LEAK_DAMP","+91 98470 12345","Kakkanad","Terrace and wall waterproofing; 1-year guarantee",
+    owner.id,"Suresh Electricals","ELECTRICAL","+91 94470 55120","Edappally","Rs 300 visit fee");
+  // A repair the owner has not answered for four days: past the 3-day target, so the owner is reminded.
+  MaintenanceService.View light=maintenance.create(tenant,new MaintenanceService.NewRequest(longTerm.id(),
+    "Bathroom light keeps flickering","The bathroom tube light flickers and switches off by itself. The switch feels warm.",
+    MaintenanceRequest.Category.ELECTRICAL,MaintenanceRequest.Priority.HIGH,java.util.List.of()));
+  jdbc.update("update maintenance_requests set created_at=now()-interval '4 days' where id=?",light.id());
+  maintenance.remindOverdue(java.time.Instant.now());
+
   // Short-term stay with a pro-rated first invoice and a settled commission.
   AgreementService.View shortTerm=agreements.create(owner,new AgreementService.CreateRequest(
     fortKochi.id,TENANT2_EMAIL,new BigDecimal("35000"),new BigDecimal("20000"),10,

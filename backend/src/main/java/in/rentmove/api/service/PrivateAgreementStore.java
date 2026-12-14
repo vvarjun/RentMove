@@ -43,7 +43,9 @@ public class PrivateAgreementStore {
   if(!target.startsWith(root))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid agreement document key");
   return target;
  }
- public void put(String key,byte[] bytes){
+ public boolean configured(){return !bucket.isBlank()||!directory.isBlank();}
+ public void put(String key,byte[] bytes){put(key,bytes,"application/pdf");}
+ public void put(String key,byte[] bytes,String contentType){
   if(local()){
    try{
     Path target=resolve(key);
@@ -53,7 +55,7 @@ public class PrivateAgreementStore {
    }catch(IOException e){throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Could not store agreement document");}
   }
   try(S3Client s3=client()){
-   s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType("application/pdf").serverSideEncryption(ServerSideEncryption.AES256).build(),RequestBody.fromBytes(bytes));
+   s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).serverSideEncryption(ServerSideEncryption.AES256).build(),RequestBody.fromBytes(bytes));
   }
  }
  public byte[] get(String key){

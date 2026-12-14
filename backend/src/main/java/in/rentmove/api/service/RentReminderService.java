@@ -43,13 +43,14 @@ import java.util.Optional;
  private final BillingService billing;
  private final JdbcTemplate jdbc;
  private final TransactionTemplate tx;
+ private final NotificationService notifications;
  private final boolean enabled;
  private final ZoneId zone;
  private final RentReminderPlan.Settings settings;
  private final boolean smsEnabled, whatsappEnabled;
 
  public RentReminderService(AgreementRepository agreements, RentInvoiceRepository invoices, BillingService billing,
-                            JdbcTemplate jdbc, TransactionTemplate tx,
+                            JdbcTemplate jdbc, TransactionTemplate tx, NotificationService notifications,
                             @Value("${app.reminders.enabled:true}") boolean enabled,
                             @Value("${app.reminders.zone:Asia/Kolkata}") String zone,
                             @Value("${app.reminders.lead-days:3}") int leadDays,
@@ -58,7 +59,7 @@ import java.util.Optional;
                             @Value("${app.reminders.sms-enabled:false}") boolean smsEnabled,
                             @Value("${app.reminders.whatsapp-enabled:false}") boolean whatsappEnabled) {
   this.agreements = agreements; this.invoices = invoices; this.billing = billing; this.jdbc = jdbc; this.tx = tx;
-  this.enabled = enabled; this.zone = ZoneId.of(zone);
+  this.notifications = notifications; this.enabled = enabled; this.zone = ZoneId.of(zone);
   this.settings = new RentReminderPlan.Settings(leadDays, overdueEveryDays, maxOverdue);
   this.smsEnabled = smsEnabled; this.whatsappEnabled = whatsappEnabled;
  }
@@ -134,7 +135,9 @@ import java.util.Optional;
 
  private boolean queue(RentReminderPlan.Email e) {
   if (e.to() == null || e.to().isBlank()) return false;
-  return jdbc.update(INSERT, e.kind(), cut(e.to(), 200), cut(e.subject(), 200), e.body(), cut(e.dedupeKey(), 120)) == 1;
+  boolean queued = jdbc.update(INSERT, e.kind(), cut(e.to(), 200), cut(e.subject(), 200), e.body(), cut(e.dedupeKey(), 120)) == 1;
+  if (queued) notifications.fromEmail(e.kind(), e.to(), e.subject(), e.body(), e.dedupeKey());
+  return queued;
  }
 
  /** SMS and/or WhatsApp copies for a tenant who opted in, when this deployment sends that channel. */

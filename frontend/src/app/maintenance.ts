@@ -17,6 +17,7 @@ interface Request {
 }
 interface Tenancy { id: number; propertyTitle: string; status: string; termType: string; ownerName: string; tenantName: string }
 /** Per-request action form, kept apart from server data so a reload does not wipe what was typed. */
+interface Vendor { id: number; name: string; trade: string; phone: string; area?: string; notes?: string; jobs: number; totalCost: number; lastJobAt?: string }
 interface Action { comment: string; vendorName: string; vendorPhone: string; visitOn: string; cost: number | null; costBorneBy: string; note: string }
 
 const CATEGORIES: [string, string][] = [['PLUMBING', 'Plumbing'], ['ELECTRICAL', 'Electrical'], ['LEAK_DAMP', 'Leak or damp'],
@@ -90,6 +91,10 @@ const STATUS_TEXT: Record<string, string> = { OPEN: 'Open', IN_PROGRESS: 'In pro
   <ng-container *ngIf="r.status!=='CLOSED' && r.status!=='CANCELLED'">
    <ng-container *ngIf="a(r) as f">
     <div class="maint-fields" *ngIf="can(r,'IN_PROGRESS') && r.myRole==='OWNER'">
+     <select *ngIf="vendors.length" (change)="useVendor(f,$any($event.target).value);$any($event.target).value=''" aria-label="Choose a saved vendor">
+      <option value="">Saved vendors…</option>
+      <option *ngFor="let v of vendorsFor(r.category)" [value]="v.id">{{v.name}} · {{categoryText(v.trade)}}</option>
+     </select>
      <input [(ngModel)]="f.vendorName" maxlength="120" placeholder="Vendor (optional)" aria-label="Vendor name">
      <input [(ngModel)]="f.vendorPhone" maxlength="20" placeholder="Vendor phone" aria-label="Vendor phone">
      <input type="date" [(ngModel)]="f.visitOn" aria-label="Visit date">
@@ -111,6 +116,30 @@ const STATUS_TEXT: Record<string, string> = { OPEN: 'Open', IN_PROGRESS: 'In pro
    </ng-container>
   </ng-container>
  </section>
+
+ <section class="panel" *ngIf="role==='OWNER'" style="margin-top:22px">
+  <div class="section-head"><div><h2>Your vendors</h2><p class="muted">Plumbers, electricians and others you trust. Pick one when you start a repair; the jobs and costs below come from your repair history.</p></div>
+   <button class="secondary" *ngIf="!vendorForm" (click)="vendorForm={name:'',trade:'PLUMBING',phone:'',area:'',notes:''}">Add vendor</button></div>
+  <form *ngIf="vendorForm as v" class="doc-upload" style="border-top:0;margin-top:0;padding-top:0" (ngSubmit)="saveVendor()">
+   <label>Name <input [(ngModel)]="v.name" name="vn" maxlength="120" required></label>
+   <label>Trade <select [(ngModel)]="v.trade" name="vt"><option *ngFor="let c of categories" [value]="c[0]">{{c[1]}}</option></select></label>
+   <label>Phone <input [(ngModel)]="v.phone" name="vp" maxlength="20" required placeholder="98470 12345"></label>
+   <label>Area <input [(ngModel)]="v.area" name="va" maxlength="120" placeholder="Kakkanad"></label>
+   <label style="flex:1 1 200px">Notes <input [(ngModel)]="v.notes" name="vno" maxlength="500" placeholder="Charges ₹300 visit fee"></label>
+   <button type="submit">{{v.id?'Save':'Add'}}</button><button type="button" class="secondary" (click)="vendorForm=null">Cancel</button>
+  </form>
+  <table class="data" *ngIf="vendors.length" style="margin-top:12px">
+   <thead><tr><th>Vendor</th><th>Trade</th><th>Phone</th><th class="num">Jobs</th><th class="num">Spent</th><th></th></tr></thead>
+   <tbody><tr *ngFor="let v of vendors">
+    <td><strong>{{v.name}}</strong><small>{{v.area}}<span *ngIf="v.area && v.notes"> · </span>{{v.notes}}</small></td>
+    <td>{{categoryText(v.trade)}}</td><td><a [href]="'tel:'+v.phone">{{v.phone}}</a></td>
+    <td class="num">{{v.jobs}}<small *ngIf="v.lastJobAt">last {{v.lastJobAt|date:'d MMM y'}}</small></td>
+    <td class="num">{{v.totalCost>0?'₹'+(v.totalCost|number:'1.0-0'):'–'}}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="secondary" (click)="vendorForm={id:v.id,name:v.name,trade:v.trade,phone:v.phone,area:v.area||'',notes:v.notes||''}">Edit</button>
+     <button class="secondary danger-text" (click)="deleteVendor(v)">Remove</button></td></tr></tbody>
+  </table>
+  <p class="muted" *ngIf="!vendors.length && !vendorForm">No vendors saved yet.</p>
+ </section>
 </main>`
 })
 export class MaintenanceComponent {
@@ -121,7 +150,24 @@ export class MaintenanceComponent {
   categories = CATEGORIES; priorities = PRIORITIES;
   form = this.blank();
 
-  constructor() { this.load(); }
+  constructor() { this.load(); if (this.role === 'OWNER') this.loadVendors(); }
+
+  // ---- vendor directory (owners)
+  vendors: Vendor[] = [];
+  vendorForm: { id?: number; name: string; trade: string; phone: string; area: string; notes: string } | null = null;
+  loadVendors() { this.http.get<Vendor[]>('/api/vendors').subscribe({ next: v => this.vendors = v, error: () => this.vendors = [] }); }
+  /** Vendors of the request's trade first, then the rest. */
+  vendorsFor(category: string) { return [...this.vendors].sort((a, b) => Number(b.trade === category) - Number(a.trade === category)); }
+  useVendor(f: Action, id: string) { const v = this.vendors.find(x => String(x.id) === id); if (v) { f.vendorName = v.name; f.vendorPhone = v.phone; } }
+  saveVendor() {
+    const v = this.vendorForm; if (!v) return;
+    const req = v.id ? this.http.put(`/api/vendors/${v.id}`, v) : this.http.post('/api/vendors', v);
+    req.subscribe({ next: () => { this.vendorForm = null; this.notice = 'Vendor saved.'; this.error = ''; this.loadVendors(); }, error: this.fail('Could not save the vendor.') });
+  }
+  deleteVendor(v: Vendor) {
+    if (!confirm(`Remove ${v.name} from your vendors? Past repairs keep their vendor details.`)) return;
+    this.http.delete(`/api/vendors/${v.id}`).subscribe({ next: () => this.loadVendors(), error: this.fail('Could not remove the vendor.') });
+  }
 
   get visible() { return this.filter === 'ALL' ? this.requests : this.requests.filter(r => r.status !== 'CLOSED' && r.status !== 'CANCELLED'); }
   private blank() { return { agreementId: null as number | null, title: '', description: '', category: 'PLUMBING', priority: 'NORMAL', photos: [] as string[] }; }

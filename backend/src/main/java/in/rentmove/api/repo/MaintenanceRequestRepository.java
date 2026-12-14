@@ -7,4 +7,5 @@ import java.util.List;
 public interface MaintenanceRequestRepository extends JpaRepository<MaintenanceRequest,Long> {
  @Query("select m from MaintenanceRequest m where m.agreement.owner.id = :uid or m.agreement.tenant.id = :uid order by m.id desc")
  List<MaintenanceRequest> findForUser(@Param("uid") Long userId);
+ List<MaintenanceRequest> findByStatus(MaintenanceRequest.Status status);
 }

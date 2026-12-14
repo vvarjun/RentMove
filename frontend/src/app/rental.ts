@@ -232,6 +232,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
      <small *ngIf="a.termType==='LONG_TERM' && a.stampDuty as d" class="muted stamp-duty-line" [title]="d.basis || ''">Stamp duty: <strong>{{dutyText(d)}}</strong><span *ngIf="d.kerala && d.duty!=null"> on non-judicial stamp paper or e-stamp · Kerala Stamp Act Sch. No. 33(a)</span><span *ngIf="d.duty==null"> · {{d.advice}}</span></small>
      <ng-container *ngIf="owner">
       <a class="btn secondary" [routerLink]="['/calendar',a.propertyId]">Calendar / hold</a>
+      <a class="btn secondary" *ngIf="a.status!=='CANCELLED'" routerLink="/documents" [queryParams]="{agreement:a.id}">Documents</a>
       <button *ngIf="a.status==='PENDING_OWNER' && a.termType!=='LONG_TERM'" (click)="approve(a)">Approve listed terms</button>
       <button *ngIf="a.status==='PENDING_OWNER'" class="secondary" (click)="declineRequest(a)">Decline request</button>
       <button *ngIf="a.status==='DRAFT'" (click)="send(a)">Send to tenant</button>
@@ -240,6 +241,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
       <button *ngIf="a.status==='DRAFT'||a.status==='PENDING_TENANT'||a.status==='ACTIVE'" class="danger" (click)="terminate(a)">Close</button>
      </ng-container>
      <ng-container *ngIf="!owner">
+      <a class="btn secondary" *ngIf="a.status!=='CANCELLED'" routerLink="/documents" [queryParams]="{agreement:a.id}">Documents</a>
       <button *ngIf="a.status==='PENDING_OWNER'" class="secondary" (click)="terminate(a)">Withdraw request</button>
       <button *ngIf="a.status==='PENDING_TENANT' && a.termType!=='LONG_TERM'" (click)="accept(a)">Accept agreement</button>
       <button *ngIf="a.status==='PENDING_TENANT'" class="secondary" (click)="decline(a)">Decline</button>
