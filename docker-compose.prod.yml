@@ -32,6 +32,8 @@ services:
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       APP_AGREEMENT_BUCKET: ${APP_AGREEMENT_BUCKET:-}
       APP_AGREEMENT_REGION: ${APP_AGREEMENT_REGION:-ap-south-1}
+      PHOTOS_BUCKET: ${PHOTOS_BUCKET:-}
+      PHOTOS_REGION: ${PHOTOS_REGION:-ap-south-1}
     volumes:
       - uploads:/data/uploads
       - private_agreements:/app/private-agreements

@@ -48,7 +48,14 @@ Set `CORS_ORIGIN` to the final `https://` origin. Razorpay webhooks (if you enab
 * **S3 for executed agreements:** create a private bucket (block all public access, default encryption), set
   `APP_AGREEMENT_BUCKET`/`APP_AGREEMENT_REGION`, and give the instance an **IAM role** with only
   `s3:PutObject` and `s3:GetObject` on that bucket. Do not put access keys in `.env.prod`.
-  (Property photos still use the `uploads` volume; moving them to S3 is future work.)
+* **S3 for listing photos:** create a second private bucket (block all public access, default encryption), set
+  `PHOTOS_BUCKET`/`PHOTOS_REGION`, and add `s3:PutObject` and `s3:GetObject` on `arn:aws:s3:::<bucket>/photos/*` to the
+  instance role. The API keeps serving photos at `/api/uploads/files/<name>` (so stored URLs, nginx headers and the
+  database do not change) and sends `Cache-Control: public, max-age=31536000, immutable`. Photos not yet in the bucket are
+  read from the `uploads` volume, so switch first and then copy the old ones across, live:
+  `scripts/ops/migrate-photos-to-s3.sh /var/lib/docker/volumes/<project>_uploads/_data <bucket>` (re-runnable, deletes nothing).
+  Keep the volume until the script reports matching counts. Putting CloudFront in front of nginx for `/api/uploads/files/*`
+  would take the image traffic off the API; it is not set up here.
 * **Email:** set `NOTIFY_MODE=smtp` with Amazon SES SMTP credentials (`SMTP_HOST=email-smtp.<region>.amazonaws.com`, port 587)
   and a verified sender in `MAIL_FROM`. New SES accounts start in a sandbox that only sends to verified addresses.
   With `NOTIFY_MODE=console` messages are written to the notifier's log and nothing is sent.

@@ -1,11 +1,15 @@
 package in.rentmove.api.web;
-import org.springframework.beans.factory.annotation.Value;
+import in.rentmove.api.service.PhotoStore;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
-import java.nio.file.*;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -15,12 +19,9 @@ public class UploadController {
  private static final long MAX_BYTES=8L*1024*1024;
  private static final Map<String,String> TYPES=Map.of(
    "image/jpeg","jpg","image/png","png","image/webp","webp","image/gif","gif");
- private final Path root;
+ private final PhotoStore photos;
 
- public UploadController(@Value("${app.upload-dir:uploads}") String uploadDir){
-  this.root=Paths.get(uploadDir).toAbsolutePath().normalize();
-  try{Files.createDirectories(root);}catch(IOException e){throw new IllegalStateException("Could not create upload directory "+root,e);}
- }
+ public UploadController(PhotoStore photos){this.photos=photos;}
 
  public record UploadView(String url,String filename,long size,String contentType){}
 
@@ -41,10 +42,20 @@ public class UploadController {
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The file is not a valid JPG, PNG, WebP or GIF image");
   String filename=UUID.randomUUID().toString().replace("-","")+"."+extension;
   try{
-   Files.write(root.resolve(filename),data);
-  }catch(IOException e){
+   photos.put(filename,data);
+  }catch(IOException|RuntimeException e){
    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Could not store the image");
   }
   return new UploadView("/api/uploads/files/"+filename,filename,file.getSize(),contentType);
+ }
+
+ /** Public listing photos, from S3 or local disk. Names are random and never reused, so they cache forever. */
+ @GetMapping("/files/{name}")
+ public ResponseEntity<byte[]> photo(@PathVariable String name){
+  PhotoStore.Photo p=photos.get(name).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Photo not found"));
+  return ResponseEntity.ok().contentType(MediaType.parseMediaType(p.contentType()))
+    .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
+    .header("X-Content-Type-Options","nosniff").header(HttpHeaders.CONTENT_DISPOSITION,"inline")
+    .body(p.bytes());
  }
 }

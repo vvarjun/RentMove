@@ -17,6 +17,12 @@ app:
   jwt-secret: ${JWT_SECRET:local-dev-secret-change-before-production-1234567890}
   cors-origin: ${CORS_ORIGIN:http://localhost:4200}
   upload-dir: ${UPLOAD_DIR:uploads}
+  photos:
+    # Leave PHOTOS_BUCKET empty to keep listing photos on local disk (upload-dir).
+    bucket: ${PHOTOS_BUCKET:}
+    region: ${PHOTOS_REGION:ap-south-1}
+    s3-endpoint: ${PHOTOS_S3_ENDPOINT:}
+    prefix: ${PHOTOS_PREFIX:photos/}
   demo-data: ${DEMO_DATA:false}
   razorpay-key-id: ${RAZORPAY_KEY_ID:}
   razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}

@@ -7,7 +7,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
@@ -23,12 +22,6 @@ import java.nio.file.Paths;
   this.uploadRoot=Paths.get(uploadDir).toAbsolutePath().normalize();
   this.prod=env.matchesProfiles("prod");
   try{Files.createDirectories(uploadRoot);}catch(IOException e){throw new IllegalStateException("Could not create upload directory "+uploadRoot,e);}
- }
-
- @Override public void addResourceHandlers(ResourceHandlerRegistry registry){
-  String location=uploadRoot.toUri().toString();
-  if(!location.endsWith("/"))location+="/";
-  registry.addResourceHandler("/api/uploads/files/**").addResourceLocations(location).setCachePeriod(3600);
  }
 
  /**
