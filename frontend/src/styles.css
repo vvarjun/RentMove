@@ -332,3 +332,8 @@ button:active,.btn:active,.quick-links a:active{transform:translateY(1px)}
 @media(min-width:801px) and (max-width:1180px){.site-header nav{gap:0;flex-wrap:nowrap}.site-header nav a{padding:8px 7px;font-size:12.5px}}
 @media(min-width:801px) and (max-width:980px){.site-header .account-name{display:none}}
 .stamp-duty-line{flex-basis:100%;order:10;margin-top:2px}
+.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;display:block}
+.maint-fields{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.maint-fields input,.maint-fields select{flex:1;min-width:150px}
+.maint-thread{margin-top:10px}.maint-thread summary{cursor:pointer;font-weight:700;font-size:13px;color:#395d50}
+.timeline{list-style:none;padding:0 0 0 14px;margin:8px 0;border-left:2px solid #e1ebe2}.timeline li{margin:0 0 10px;font-size:14px}
+@media(min-width:801px) and (max-width:920px){.site-header nav a{padding:8px 5px;font-size:12px}.header-inner{gap:12px}}

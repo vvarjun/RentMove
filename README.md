@@ -4,6 +4,54 @@ Kerala-first rental platform for **short stays and long-term home listings**. Sh
 
 The app is a working MVP, not a production-ready commercial platform. Most internal payment flows are simulated ledger entries. Razorpay checkout now has a provider-backed core for rent invoices and short stays (live keys only in the `prod` profile, test keys in lower environments); it has been exercised against a local provider stub, not a live merchant account. Refunds, signed webhooks, reconciliation and manual owner settlement are implemented, but a real-money pilot still needs provider approval, operational review and the release gates below. A sandbox Aadhaar-style eSign and e-stamp flow demonstrates the signing product, but it is **not legally binding** and must not be used with real parties.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Explore listings](docs/screenshots/explore.jpg) **Explore**: search Kerala homes and short stays by city, type and dates. | ![Owner dashboard](docs/screenshots/owner-dashboard.png) **Owner dashboard**: rent roll, collections, overdue rent, bills and deposits held. |
+| ![Agreements](docs/screenshots/agreements.png) **Agreements**: 11-month terms with the Kerala stamp duty worked out as you type. | ![Deposits and inspections](docs/screenshots/deposits.png) **Deposits**: deposit ledger plus move-in and move-out condition reports. |
+| ![Repairs](docs/screenshots/repairs.png) **Repairs**: requests with priorities, vendor, visit date and an update thread. | |
+
+Screenshots use the seeded demo data (`DEMO_DATA=true`).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user(["Owner / tenant browser"])
+  subgraph web["web: nginx + Angular 19"]
+    spa[Single-page app]
+  end
+  subgraph api["backend: Spring Boot 3, Java 21"]
+    rest["REST API /api/**"]
+    jobs["Scheduled jobs: rent invoices and reminders"]
+  end
+  subgraph py["insights: FastAPI, Python 3.12"]
+    analytics["Analytics and agreement PDFs /insights/**"]
+    notifier[Notifier worker]
+  end
+  db[("PostgreSQL 16 + PostGIS<br/>Flyway migrations")]
+  outbox[[notification_outbox]]
+  user --> spa
+  spa -- "/api" --> rest
+  spa -- "/insights" --> analytics
+  rest --> db
+  jobs --> db
+  analytics -- read-only --> db
+  rest -- queue emails and texts --> outbox
+  outbox --- db
+  notifier -- poll --> outbox
+  notifier --> smtp[SMTP email]
+  notifier --> twilio["Twilio SMS / WhatsApp"]
+  rest -. optional .-> s3[("S3 photos")]
+  rest -. test or live keys .-> razorpay[Razorpay]
+```
+
+- **One database, two services.** The Spring API owns writes and schema (Flyway). The FastAPI service reads the same database read-only and verifies the API's JWTs, so analytics and PDFs never need their own login.
+- **Outbox for every message.** Features never send email or texts directly: they insert a row with a dedupe key into `notification_outbox` in the same transaction, and the notifier worker delivers it. A failed send cannot roll back a payment, and a retried job cannot send the same reminder twice.
+- **Pure rule classes.** Money and state rules (`DepositRules`, `StampDuty`, `MaintenanceRules`, `RentReminderPlan`) have no database or Spring dependencies and are unit-tested directly; services wrap them with persistence and permissions.
+- **CI** (`.github/workflows/ci.yml`) runs the backend tests, the production frontend build, and the insights tests against a PostGIS service.
+
 ## What is implemented
 
 **Marketplace**
@@ -241,6 +289,7 @@ To add clearly labelled short-stay demo listings to an existing demo database, r
 - **Email notifications** — database triggers (Flyway V19) queue an email to `notification_outbox` for a new enquiry, a confirmed or cancelled short stay, and a flagged or restored listing. The `notifier` worker (`python -m app.notifier`, in `insights/`) delivers them: `NOTIFY_MODE=console` logs them, `smtp` sends them. A notification failure never breaks the action that triggered it. Delivery is at-least-once.
 - **Rent reminders** — a daily job in the API (09:00 India time, Flyway V22) emails the tenant about each unpaid rent invoice on an active tenancy: once 1-3 days before the due date, once on the due date, then up to 3 times a week apart while it is overdue. The owner gets one email when an invoice first goes overdue. On **Rent & bills** an owner can turn automatic reminders off per tenancy and press **Send reminder** on any open invoice (once a day per invoice). Every reminder has a dedupe key in `notification_outbox`, so re-runs, missed days and several API instances never send the same one twice; the `notifier` worker delivers them. Invoices more than 3 weeks overdue when reminders first see them get no automatic email. API: `POST /api/invoices/{id}/remind`, `PUT /api/invoices/reminders/agreements/{agreementId}` `{"enabled":false}`.
 - **SMS and WhatsApp reminders (optional, off by default)** — a user can add an Indian mobile number and opt in to SMS and/or WhatsApp under **Settings** (`GET`/`PUT /api/account/messaging`, Flyway V23). Opted-in tenants then also get a short text for each rent reminder above. The notifier sends them through Twilio (`MESSAGING_MODE=twilio`); SMS to Indian numbers needs DLT registration and WhatsApp needs approved templates. Setup: `docs/DEPLOY.md` section 9. Not yet tried against a live Twilio account.
+- **Repairs and maintenance** — on the **Repairs** page (Flyway V25) either party raises a request on an active tenancy with a category, priority and up to 6 photos. The owner starts the work (optionally with a vendor, phone and visit date) and marks it fixed (optionally with the cost and who bears it); the tenant confirms the fix or reopens it with a reason. The owner can close a fixed request if the tenant has not responded in 7 days; the person who raised it can cancel it before work starts. Both parties post updates in a thread, and each step emails the other party. Requests still open past RentMove's suggested response time (urgent 1 day, high 3, normal 7, low 14) are flagged; these are guidance, not legal deadlines. API: `GET`/`POST /api/maintenance`, `GET /api/maintenance/{id}`, `POST /api/maintenance/{id}/status`, `POST /api/maintenance/{id}/comments`.
 - **Stamp duty guide** — each long-term agreement, and the new-agreement form, shows its stamp duty from the Kerala Stamp Act, 1959, Schedule No. 33 as substituted by the Kerala Finance Act, 2024 (from 1 April 2024): a flat ₹500 for a lease of less than one year, which every RentMove agreement is (11 months at most). For a year or more it names the band (duty as a conveyance on 10% to 90% of the property's value) and says registration is required, without inventing a figure that needs a valuation. Other states get no figure. The stamp-paper PDF cites the same schedule entry. Public API: `GET /api/stamp-duty?state=Kerala&startDate=2027-01-01&endDate=2027-11-30`. Guidance only, not legal advice.
 - **Security deposits and inspections** — on the **Deposits** page (Flyway V24) the owner records the deposit received (also written to payment history). Either party starts a move-in or move-out inspection from a room-by-room checklist, marks each item's condition with notes and up to 6 photos, and submits it; the other party acknowledges or disputes it with a comment. Once the tenancy has ended (terminated, or past its end date) the owner lists deductions, with one button to add every unpaid rent invoice and utility bill and a **Deduct** button on damaged move-out items, then proposes the settlement. The tenant accepts it or disputes it with reasons; changing a deduction withdraws the proposal. The owner records the refund, which is due 30 days after the tenancy ends; deductions beyond the deposit show as a shortfall rather than a negative refund. Each step emails the other party through the outbox. RentMove keeps the record only: it does not hold the deposit in escrow. API: `/api/deposits/{agreementId}` (`/receipt`, `/deductions`, `/deductions/unpaid`, `/propose`, `/respond`, `/refund`) and `/api/inspections` (`POST`, `PUT /{id}`, `/{id}/submit`, `/{id}/respond`, `DELETE /{id}`).
 - **Agreement for stamp paper** — on a long-term agreement, **Stamp-paper copy (PDF)** lays out the 11-month agreement to print on Rs. 500 non-judicial stamp paper: page 1 starts below the printed stamp (120 mm on A4, 140 mm on Legal), every page has initial lines for both parties, and it ends with an attestation and two witness blocks. `GET /insights/agreements/{id}/document.pdf?layout=stamp_paper&paper=A4|LEGAL&stamp_space_mm=60..200`. It uses the same switch as the draft, so it is off in production until the template has had legal review.

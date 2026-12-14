@@ -43,13 +43,14 @@ public class DemoDataSeeder implements ApplicationRunner {
  private final SubscriptionService subscriptions;
  private final DepositService deposits;
  private final InspectionService inspections;
+ private final MaintenanceService maintenance;
 
  public DemoDataSeeder(UserRepository users,PropertyRepository properties,EnquiryRepository enquiries,PasswordEncoder passwords,
                        AgreementService agreements,BillingService billing,SubscriptionService subscriptions,
-                       DepositService deposits,InspectionService inspections){
+                       DepositService deposits,InspectionService inspections,MaintenanceService maintenance){
   this.users=users;this.properties=properties;this.enquiries=enquiries;this.passwords=passwords;
   this.agreements=agreements;this.billing=billing;this.subscriptions=subscriptions;
-  this.deposits=deposits;this.inspections=inspections;
+  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;
  }
 
  @Override public void run(ApplicationArguments args){
@@ -146,6 +147,15 @@ public class DemoDataSeeder implements ApplicationRunner {
   inspections.save(moveIn.id(),owner,new InspectionService.Save(null,"Electricity 4821 units, water 1203 kL",
     "Keys handed over: 2 main door, 1 bedroom.",rows));
   inspections.submit(moveIn.id(),owner);
+
+  // A monsoon leak the tenant raised, which the owner has started on.
+  MaintenanceService.View leak=maintenance.create(tenant,new MaintenanceService.NewRequest(longTerm.id(),
+    "Water seeping through the bedroom wall",
+    "Since the heavy rain this week there is a damp patch spreading below the bedroom window, and water drips in the evening.",
+    MaintenanceRequest.Category.LEAK_DAMP,MaintenanceRequest.Priority.HIGH,java.util.List.of()));
+  maintenance.change(leak.id(),owner,new MaintenanceService.Change(MaintenanceRequest.Status.IN_PROGRESS,
+    "Thanks for flagging it. A waterproofing contractor will check the outer wall.",
+    "Joseph Waterproofing","+91 98470 12345",today.plusDays(2),null,null));
 
   // Short-term stay with a pro-rated first invoice and a settled commission.
   AgreementService.View shortTerm=agreements.create(owner,new AgreementService.CreateRequest(
