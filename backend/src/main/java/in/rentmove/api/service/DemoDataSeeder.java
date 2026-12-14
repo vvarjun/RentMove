@@ -41,11 +41,15 @@ public class DemoDataSeeder implements ApplicationRunner {
  private final AgreementService agreements;
  private final BillingService billing;
  private final SubscriptionService subscriptions;
+ private final DepositService deposits;
+ private final InspectionService inspections;
 
  public DemoDataSeeder(UserRepository users,PropertyRepository properties,EnquiryRepository enquiries,PasswordEncoder passwords,
-                       AgreementService agreements,BillingService billing,SubscriptionService subscriptions){
+                       AgreementService agreements,BillingService billing,SubscriptionService subscriptions,
+                       DepositService deposits,InspectionService inspections){
   this.users=users;this.properties=properties;this.enquiries=enquiries;this.passwords=passwords;
   this.agreements=agreements;this.billing=billing;this.subscriptions=subscriptions;
+  this.deposits=deposits;this.inspections=inspections;
  }
 
  @Override public void run(ApplicationArguments args){
@@ -127,6 +131,21 @@ public class DemoDataSeeder implements ApplicationRunner {
 
   agreements.enableMandate(longTerm.id(),tenant,new AgreementService.MandateRequest(
     DebitMandate.Method.UPI_AUTOPAY,new BigDecimal("30000")));
+
+  // Deposit received at the start, and a move-in inspection the owner submitted for the tenant to check.
+  deposits.recordReceipt(longTerm.id(),owner,new DepositService.Receipt(new BigDecimal("44000"),
+    today.minusMonths(2).withDayOfMonth(1),Payment.Method.BANK_TRANSFER,"DEMO-DEP-001"));
+  InspectionService.View moveIn=inspections.create(owner,new InspectionService.Create(longTerm.id(),Inspection.Kind.MOVE_IN,
+    today.minusMonths(2).withDayOfMonth(1)));
+  java.util.List<InspectionService.ItemInput> rows=new java.util.ArrayList<>();
+  for(InspectionService.ItemView it:moveIn.items()){
+   boolean scuffed=it.area().equals("Bedroom")&&it.item().equals("Walls and paint");
+   rows.add(new InspectionService.ItemInput(it.area(),it.item(),scuffed?InspectionItem.Condition.FAIR:InspectionItem.Condition.GOOD,
+     scuffed?"Small scuff near the window, existing before move-in.":null,java.util.List.of()));
+  }
+  inspections.save(moveIn.id(),owner,new InspectionService.Save(null,"Electricity 4821 units, water 1203 kL",
+    "Keys handed over: 2 main door, 1 bedroom.",rows));
+  inspections.submit(moveIn.id(),owner);
 
   // Short-term stay with a pro-rated first invoice and a settled commission.
   AgreementService.View shortTerm=agreements.create(owner,new AgreementService.CreateRequest(
