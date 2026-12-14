@@ -38,7 +38,7 @@ const CONDITIONS = ['GOOD', 'FAIR', 'DAMAGED', 'MISSING', 'NOT_APPLICABLE'];
 @Component({
   standalone: true, imports: [CommonModule, FormsModule], template: `
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">SECURITY DEPOSITS</p><h1>Deposits & inspections</h1></div></div>
+ <div class="section-head"><div><h1>Deposits & inspections</h1></div></div>
  <p class="muted">Record the deposit when it is paid, note the condition of the home at move-in and move-out, and settle the deposit after the tenancy ends. The refund is due within 30 days of the tenancy ending.</p>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
  <p class="muted" *ngIf="loaded && !deposits.length">No deposits yet. They appear here once a tenancy with a security deposit is active.</p>

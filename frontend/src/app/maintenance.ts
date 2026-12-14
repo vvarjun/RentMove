@@ -29,7 +29,7 @@ const STATUS_TEXT: Record<string, string> = { OPEN: 'Open', IN_PROGRESS: 'In pro
 @Component({
   standalone: true, imports: [CommonModule, FormsModule], template: `
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">MAINTENANCE</p><h1>Repairs & maintenance</h1></div>
+ <div class="section-head"><div><h1>Repairs & maintenance</h1></div>
   <button *ngIf="tenancies.length && !showForm" (click)="showForm=true">Raise a request</button></div>
  <p class="muted">Raise a repair on an active tenancy with photos. The owner starts the work and marks it fixed; the tenant confirms the fix or reopens it. Every step is emailed to the other party. Suggested response times: urgent 1 day, high 3 days, normal 7 days, low 14 days.</p>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>

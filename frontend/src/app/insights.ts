@@ -33,8 +33,8 @@ interface Funnel { days: number; counts: Record<string, number>; view_to_enquiry
 @Component({
   standalone: true, imports: [CommonModule, FormsModule, RouterLink], template: `
 <main class="wrap narrow">
- <p class="eyebrow">OWNER INSIGHTS</p>
- <h1>Price, occupancy and listing quality.</h1>
+ 
+ <h1>Insights</h1>
  <p class="muted">Estimates from comparable listings and your own bookings. Seasonal patterns are assumptions until RentMove has a year of real bookings, and each result says how confident it is.</p>
  <p class="error" *ngIf="error">{{error}}</p>
 

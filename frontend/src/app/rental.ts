@@ -69,7 +69,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
 
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">YOUR TENANCIES</p><h1>Agreements</h1><p class="muted">{{owner?'Create and manage tenancy agreements.':'Review invitations, terms and active agreements.'}}</p></div><a *ngIf="owner" class="btn" routerLink="/dashboard">Dashboard</a></div>
+ <div class="section-head"><div><h1>Agreements</h1><p class="muted">{{owner?'Create and manage tenancy agreements.':'Review invitations, terms and active agreements.'}}</p></div><a *ngIf="owner" class="btn" routerLink="/dashboard">Dashboard</a></div>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
  <p class="muted">Long-term agreements are 11-month fixed terms. Renewal is by request and mutual approval only; each new term needs a fresh agreement and applicable stamp duty. Nothing renews automatically. <strong>Sandbox only:</strong> online Aadhaar-style signing and e-stamping are demonstrations — not legally binding. A licensed eSign ASP and a real e-stamp purchase are required before use with real parties.</p>
 
@@ -155,7 +155,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
    <article class="agreement-card" *ngFor="let a of filteredAgreements">
     <header class="agreement-card-top">
      <div class="agreement-card-main">
-      <p class="agreement-kicker">{{a.termType==='SHORT_TERM'?'SHORT TERM':'LONG TERM'}} · AGREEMENT #{{a.id}}</p>
+      <p class="agreement-kicker">{{a.termType==='SHORT_TERM'?'Short term':'Long term'}} · Agreement #{{a.id}}</p>
       <h2>{{a.propertyTitle}}</h2>
       <p class="muted">{{a.city}} · {{a.startDate}} → {{a.endDate || 'open'}}</p>
      </div>
@@ -182,7 +182,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     </div>
 
     <div class="agreement-section" *ngIf="a.tenantTermsAcceptedAt">
-     <p class="section-label">REQUESTED TERMS</p>
+     <p class="section-label">Requested terms</p>
      <p><small><strong>Owner's listed conditions:</strong> {{a.ownerTermsSnapshot || 'No additional conditions listed.'}}</small></p>
      <p><small><strong>Tenant questions / requested changes:</strong> {{a.tenantRequests || 'None'}}</small></p>
      <p class="muted"><small>Requests for changes are not included in the agreed terms.</small></p>
@@ -212,7 +212,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     </div>
 
     <div class="agreement-section esign" *ngIf="digio[a.id] as d">
-     <p class="section-label">SIGN WITH AADHAAR eSIGN (DIGIO)</p>
+     <p class="section-label">Sign with Aadhaar eSign (Digio)</p>
      <p class="esign-mode"><span class="chip PENDING" *ngIf="d.mode==='SANDBOX'">PROVIDER TEST MODE</span> {{d.notice}}</p>
      <div class="esign-form" *ngIf="d.canStart">
       <label><input type="checkbox" [(ngModel)]="digioConsent[a.id]"> I agree to sign this agreement electronically with my Aadhaar through Digio, and to RentMove sharing the agreement with Digio for signing.</label>
@@ -223,7 +223,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     </div>
 
     <div class="agreement-section esign" *ngIf="a.termType==='LONG_TERM' && (a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')">
-     <p class="section-label">ONLINE SIGNING · AADHAAR-STYLE eSIGN + e-STAMP</p>
+     <p class="section-label">Online signing (Aadhaar eSign and e-stamp)</p>
      <ng-container *ngIf="esign[a.id] as e; else esignLoading">
       <p class="esign-mode"><span class="chip PENDING">SANDBOX · NOT LEGALLY BINDING</span> {{e.notice}}</p>
       <div class="esign-signers">
@@ -262,7 +262,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     </div>
 
     <div class="agreement-section signing" *ngIf="a.termType==='LONG_TERM' && (a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')">
-     <p class="section-label">EXECUTED DOCUMENT</p>
+     <p class="section-label">Executed document</p>
      <p class="muted">Complete signing and applicable formalities outside RentMove. Both parties must review and confirm the same uploaded PDF before activation.</p>
      <div *ngIf="owner"><label>Upload executed agreement (PDF, max 8 MB)</label><input type="file" accept="application/pdf" (change)="uploadExecuted(a,$event)"></div>
      <ng-container *ngIf="documents[a.id] as doc">
@@ -272,12 +272,12 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
     </div>
 
     <div class="agreement-section signing" *ngIf="a.termType==='LONG_TERM' && a.status==='ACTIVE' && documents[a.id]">
-     <p class="section-label">SIGNED COPY</p>
+     <p class="section-label">Signed copy</p>
      <div class="actions"><button class="secondary" (click)="downloadExecuted(a)">Download executed PDF</button><a *ngIf="a.verificationCode" class="btn secondary" [routerLink]="['/verify',a.verificationCode]">Verification {{a.verificationCode}}</a></div>
     </div>
 
     <div class="agreement-section renewal" *ngIf="a.termType==='LONG_TERM'">
-     <p class="section-label">RENEWAL · 11-MONTH TERMS</p>
+     <p class="section-label">Renewal</p>
      <ng-container *ngIf="renewalFor(a) as r">
       <p>Renewal #{{r.id}} <span class="chip" [ngClass]="r.status">{{r.status}}</span> · proposed {{r.proposedStart}} → {{r.proposedEnd}}<span *ngIf="r.newAgreementId"> · new agreement #{{r.newAgreementId}} awaiting signing</span></p>
       <p *ngIf="r.note"><small>Note: {{r.note}}</small></p>
@@ -426,7 +426,7 @@ export class RentalsComponent {
 
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">RENT LEDGER</p><h1>Rent & bills</h1></div><div class="actions"><a class="btn secondary" routerLink="/bills">Utility bills</a><a class="btn secondary" routerLink="/payments">Payment history</a></div></div>
+ <div class="section-head"><div><h1>Rent & bills</h1></div><div class="actions"><a class="btn secondary" routerLink="/bills">Utility bills</a><a class="btn secondary" routerLink="/payments">Payment history</a></div></div>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
 
  <div class="stat-grid">
@@ -500,7 +500,7 @@ export class InvoicesComponent {
 
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">PROPERTY BILLS</p><h1>Water, power & upkeep</h1></div><a class="btn" routerLink="/invoices">Rent invoices</a></div>
+ <div class="section-head"><div><h1>Water, power & upkeep</h1></div><a class="btn" routerLink="/invoices">Rent invoices</a></div>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
 
  <section class="panel pad" *ngIf="owner">
@@ -555,7 +555,7 @@ export class BillsComponent {
 
 @Component({standalone:true,imports:[CommonModule,RouterLink],template:`
 <main class="wrap">
- <div class="section-head"><div><p class="eyebrow">LEDGER</p><h1>Payment history</h1></div><a class="btn secondary" routerLink="/invoices">Rent invoices</a></div>
+ <div class="section-head"><div><h1>Payment history</h1></div><a class="btn secondary" routerLink="/invoices">Rent invoices</a></div>
  <p class="error" *ngIf="error">{{error}}</p>
  <div class="stat-grid">
   <div class="stat"><span>Received</span><strong>₹{{received|number:'1.0-0'}}</strong></div>
@@ -585,8 +585,8 @@ export class PaymentsComponent {
 
 @Component({standalone:true,imports:[CommonModule],template:`
 <main class="wrap narrow">
- <p class="eyebrow">RENTMOVE PREMIUM</p>
- <h1>The full picture of your portfolio.</h1>
+ 
+ <h1>Premium</h1>
  <p class="muted">Premium gives owners analytics, per-property and per-stay payouts, priority placement with a Premium host badge, and lower commission — {{plan?.premiumCommissionPercent ?? 2}}% instead of {{plan?.freeCommissionPercent ?? 5}}% on a long-term signing, and {{plan?.stayPremiumCommissionPercent ?? 7}}% instead of {{plan?.stayFreeCommissionPercent ?? 10}}% on short stays.</p>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>
  <div class="panel pad" *ngIf="plan">
