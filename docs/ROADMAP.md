@@ -2,27 +2,27 @@
 
 ## What is built
 
-- **Marketplace:** listings with photos (local disk or S3 via `PHOTOS_BUCKET`), search by city, type and dates, an owner availability calendar with short-stay holds, enquiries and messaging, admin moderation, and a Premium host badge with priority placement.
-- **Tenancy operations:** 11-month agreements with a stamp-paper PDF and a sandbox eSign/e-stamp flow, rent invoices and payments, utility bills, commission and owner/tenant dashboards.
+- **Marketplace:** listings with photos (local disk or S3 via `PHOTOS_BUCKET`), resized and stripped of metadata on upload, with thumbnails for search cards. Search by city, type and dates, or within a distance of a Kerala place or the browser's location (PostGIS). Saved searches with daily email alerts, an owner availability calendar with short-stay holds, enquiries and messaging, admin moderation, verified-owner badges, and a Premium host badge with priority placement.
+- **Tenancy operations:** 11-month agreements with a stamp-paper PDF and a sandbox eSign/e-stamp flow, late-fee rules with a grace period, notice periods and move-out dates, renewal offers 45 days before the end, rent invoices and payments, utility bills, commission and owner/tenant dashboards.
 - **Payments:** Razorpay checkout, signed webhooks, refunds and reconciliation behind a live-key gate, plus a simulated mode for demos.
-- **Deposits and inspections:** deposit receipt, move-in and move-out condition reports with photos, deductions (including unpaid rent and bills), settlement proposal, tenant accept or dispute, and a refund due 30 days after the tenancy ends.
-- **Automation:** a daily job that creates upcoming rent invoices and sends email rent reminders, with optional SMS and WhatsApp copies through Twilio.
-- **Repairs:** requests with photos, priorities and response targets, owner start and resolve with vendor and cost, tenant confirm or reopen, an update thread and email notices.
-- **Compliance:** Kerala stamp duty estimates (Schedule No. 33 as substituted from 1 April 2024).
+- **Deposits and inspections:** deposit receipt, move-in and move-out condition reports with photos (served only through expiring signed links) and a PDF of each, deductions (including unpaid rent and bills), settlement proposal, tenant accept or dispute, a refund due 30 days after the tenancy ends, and a reminder when it is overdue.
+- **Automation:** a daily job that creates upcoming rent invoices, applies late fees, sends renewal offers and email rent reminders (with optional SMS and WhatsApp copies through Twilio), chases overdue deposit refunds and repairs, and sends saved-search alerts.
+- **Repairs and communication:** requests with photos, priorities and response targets, owner start and resolve with vendor and cost, tenant confirm or reopen, an update thread, reminders past the response target, a vendor directory, a per-tenancy document vault and an in-app notification bell.
+- **Reports:** occupancy history, a rent forecast, and statements as CSV or PDF (including rent receipts for HRA).
+- **Compliance:** Kerala stamp duty estimates (Schedule No. 33 as substituted from 1 April 2024), PAN and GSTIN validation, GST on commercial rent, TDS under section 194-IB, and an accounting export. All are guidance, not tax or legal advice.
 - **Insights:** a FastAPI service for price and occupancy estimates and listing-quality checks, and Premium analytics (six-month collections trend, per-property outlook and payout statements).
+- **Security and operations:** 15-minute access tokens with rotating HttpOnly refresh tokens and reuse detection, sign-out on all devices, per-account sign-in and per-user upload limits on top of nginx's per-IP limits, an append-only audit log of sign-ins and admin changes, and Actuator health and Prometheus metrics.
 - **Engineering:** CI runs the backend tests, the frontend build, the insights tests against PostgreSQL and builds the Docker images. A staging deployment guide is in [DEPLOY.md](DEPLOY.md). Uploads are fully decoded and size-checked before they are stored. CORS is limited to one configured origin.
 
 ## Next
 
 Work that can be built without outside providers:
 
-1. **Deposits:** a reminder when a refund passes its due date, a PDF of each inspection to attach to the agreement, and private (signed-URL) inspection photos.
-2. **Owner automation:** invoice generation for tenancies with reminders switched off (today those invoices are created when the rent page is opened), late-fee rules, renewal offers and notice-period tracking.
-3. **Analytics:** occupancy history, forecasts, and statements exportable as CSV or PDF.
-4. **Repairs and communication:** a reminder when a request passes its response target, in-app notifications, a vendor directory and a document vault.
-5. **Compliance:** GST-ready invoices, TDS handling and an accounting export.
-6. **Marketplace:** image resizing, PostGIS radius search, saved searches and verified-owner badges.
-7. **Security and operations:** refresh tokens, rate limiting on sign-in and uploads, an audit log of money and agreement changes, and metrics and tracing.
+1. **Audit of money and agreement changes:** extend the audit log beyond sign-ins and admin actions to payments, refunds, deposit settlements and agreement status changes.
+2. **Tracing:** OpenTelemetry traces across the Spring API, the insights service and the notifier.
+3. **Shared rate limits:** keep rate-limit buckets in PostgreSQL or Redis so several API instances share them.
+4. **Map view:** a map on search results and a map picker for an owner's location pin (needs a tile provider's terms checked).
+5. **Live notifications:** push the notification bell over Server-Sent Events instead of polling every minute.
 
 ## Needs providers, credentials or legal review
 

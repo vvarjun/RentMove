@@ -63,8 +63,8 @@ flowchart LR
 - A short-stay **simulation** remains available in non-production profiles: the guest accepts cancellation terms, receives a hold and can simulate payment to confirm a booking. Owners can cancel and record a simulated full refund; guests can cancel under the displayed policy. **No Razorpay call or real payment/refund occurs.** The simulation is disabled in `prod` and can be disabled elsewhere with `APP_SHORT_STAY_TEST_HOLDS=false`. Never use it with real customers or funds.
 - A separate **Razorpay test-mode short-stay checkout** is available in non-production profiles when `rzp_test_...` keys are configured. It creates a test order, verifies the checkout signature and captured payment, then confirms the held dates. Test refunds and late-capture reconciliation remain manual. See [Razorpay test checkout for short stays](#razorpay-test-checkout-for-short-stays).
 - **Land & plots section** — a dedicated home-page section lists plot ads for sale or lease, with a "See all plot ads" shortcut. Plots are advertising-only: no booking, agreement or payment, and the detail page tells buyers to verify title, approvals and boundaries directly with the owner.
-- Private enquiry conversations: owners and tenants can exchange messages about terms before the owner prepares an agreement. Use Refresh to check for replies; live in-app notifications are not implemented (the owner is emailed about a new enquiry, see below).
-- Multi-photo listings: owners upload up to 10 JPG/PNG/WebP/GIF photos per property (8 MB each); the first photo is the cover, and the detail page shows a thumbnail gallery
+- Private enquiry conversations: owners and tenants can exchange messages about terms before the owner prepares an agreement. Use Refresh to check for replies; the owner is also emailed and sees it under the notification bell (see below).
+- Multi-photo listings: owners upload up to 10 JPG/PNG/WebP/GIF photos per property (8 MB each); the first photo is the cover, and the detail page shows a thumbnail gallery. JPEG and PNG uploads are turned upright, capped at 2000 px and stripped of EXIF metadata (which can include GPS), and search cards load 480 px thumbnails
 - Angular 19 standalone UI for browse, login, owner dashboard and listing creation with drag-free photo upload
 
 **Rental operations**
@@ -118,7 +118,7 @@ BASE=http://localhost:8080 python3 scripts/seed-demo-kerala-listings.py
 
 The script is idempotent and skips titles that already exist. Titles, localities and rent levels are inspired by public Kerala rental/homestay listings; the photos are Unsplash images and the records are sample presentation data, not real offers.
 
-Login state is stored in browser cookies (`rentmove_token`, `rentmove_role`, `rentmove_last_active`) with `SameSite=Lax` and `Secure` on HTTPS, so a refresh keeps you signed in. After **30 minutes of inactivity** the app shows a warning and then signs out automatically, clearing the cookies. For a shorter demo timeout set `localStorage.setItem('rentmove_idle_minutes','0.2')` before logging in. These are JavaScript-written cookies for the demo only; production should use server-issued HttpOnly cookies.
+Sign-in returns a **15-minute access token**, which the app keeps in the browser and sends as a bearer token, and sets a **30-day refresh token** as an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api/auth`, which page scripts cannot read. When the access token expires the app gets a new one silently. Refresh tokens rotate on every use; if a used one is presented again, the whole session is revoked. Log out revokes the session on the server, and **Account details → Sign out on all devices** revokes every session. After **30 minutes of inactivity** the app shows a warning and then signs out automatically. For a shorter demo timeout set `localStorage.setItem('rentmove_idle_minutes','0.2')` before logging in.
 
 ### Google Sign-In
 
@@ -297,17 +297,45 @@ To add clearly labelled short-stay demo listings to an existing demo database, r
 - **Draft rent agreement** — the **Download draft agreement (PDF)** button on the Agreements page asks the insights service to generate a clause-based draft of an 11-month residential rent agreement. It is a starting draft with default clauses labelled as such, not legal advice, not stamped and not a legal instrument. Disabled by default in production (`INSIGHTS_ENV=prod`) until the template has had legal review.
 - **Deployment** — Dockerfiles for every service, `docker-compose.prod.yml` and `docs/DEPLOY.md` for a staging/demo deployment on AWS.
 
+## Owner tools, reports and compliance
+
+- **Daily jobs** — one scheduled run (also `POST /api/admin/jobs/daily?date=` for admins) creates upcoming rent invoices for every active tenancy, applies late fees, sends renewal offers, reminds owners of deposit refunds past their due date, chases repairs past their response target, emails saved-search alerts and clears expired sessions. Every email has a dedupe key, so re-runs never send twice.
+- **Late fees and notice** — an agreement can carry a flat or percentage late fee with a grace period (capped at 10% of the month's rent) and a notice period. Either party can give notice with a move-out date, and withdraw it. Both appear in the stamp-paper PDF. API: `POST`/`DELETE /api/agreements/{id}/notice`.
+- **Renewal offers** — 45 days before an 11-month term ends, both parties are emailed to start a fresh agreement (never an automatic extension).
+- **Inspections** — each submitted inspection downloads as a PDF to attach to the agreement (`GET /api/inspections/{id}/pdf`). Inspection and repair photos are served only through signed links that expire within about 6 hours.
+- **Reports** — on the **Reports** page: occupancy by month, a rent forecast from signed agreements, and statements for any date range as JSON, CSV or PDF (the tenant's statement doubles as rent receipts for an HRA claim). API: `GET /api/reports/occupancy?months=12`, `/forecast?months=6`, `/statement?from=&to=&format=json|csv|pdf`. CSV cells are protected against spreadsheet formula injection.
+- **Notifications, vendors and documents** — a notification bell in the header lists every email the app has sent you. Owners keep a vendor directory (plumbers, electricians) to pick from on repairs. Each tenancy has a document vault for PDFs and photos, checked by real file type and visible only to its two parties. API: `/api/notifications`, `/api/vendors`, `/api/documents`, `POST /api/agreements/{id}/documents`.
+- **GST and TDS guidance** — owners record their PAN (and GSTIN, if registered) with checksum validation. The Tax section of Reports shows, per financial year, whether residential rent is GST-exempt, the GST on commercial rent, and when a tenant paying over ₹50,000 a month must deduct TDS under section 194-IB. It also exports balanced accounting vouchers as CSV. API: `GET`/`PUT /api/tax/profile`, `GET /api/tax/summary?fy=2026-27`, `GET /api/tax/accounting.csv`. Guidance only, not tax advice.
+
+## Search and marketplace
+
+- **Distance search** — search within 2–50 km of a Kerala place (41 cities and localities, `GET /api/places`) or of the browser's location, closest first, with the distance on each card. It uses PostGIS. Owners can pin a listing's exact location; without a pin it is placed at its locality's or city's centre.
+- **Saved searches** — a signed-in user saves the current search and gets one email a day listing new matches (up to 10 saved searches). API: `GET`/`POST /api/saved-searches`, `PATCH /api/saved-searches/{id}` (`{"alerts":false}`), `DELETE /api/saved-searches/{id}`.
+- **Verified owners** — an admin who has seen an owner's ID and proof of ownership marks them verified, with a note. Their listings show a **Verified owner** badge. API: `GET /api/admin/owners`, `POST`/`DELETE /api/admin/owners/{id}/verify`.
+
+## Security and operations
+
+- **Sessions** — short-lived access tokens with rotating refresh tokens and reuse detection (see *Demo listings and browser session* above). Only a SHA-256 of each refresh token is stored.
+- **Rate limits** — nginx limits raw request rates per IP. The API adds limits nginx cannot apply:
+  - 8 sign-in attempts per account per 15 minutes, from any number of addresses;
+  - 20 sign-ins per IP per 10 minutes, and 5 sign-ups per IP per hour;
+  - 60 uploads and 20 enquiries per user per hour.
+
+  Over the limit, the API returns `429` with `Retry-After`. Limits are kept in memory, so each API instance applies them separately. A wrong email takes as long to reject as a wrong password, so timing does not reveal which emails have accounts.
+- **Audit log** — sign-ins, failed sign-ins, sign-outs, token reuse, rate limiting and every admin change (any non-GET request under `/api/admin`) are written to an append-only table: a database trigger rejects updates and deletes. Admins browse and filter it on the Admin page (`GET /api/admin/audit?kind=ALL|AUTH|PROBLEMS|ADMIN`).
+- **Metrics** — `GET /actuator/health` (with liveness and readiness groups) is public. `GET /actuator/prometheus` serves HTTP, JVM and database-pool metrics plus RentMove's own: sign-ins by outcome, rate-limit rejections, refresh-token reuse, the email backlog and active listings. Prometheus scrapes it with basic auth, using `METRICS_TOKEN` as the password; without a token it answers only requests from the same machine. nginx does not proxy `/actuator`.
+
 ## Insights service (FastAPI)
 
 `insights/` is a separate Python service for owner analytics: a nightly-rate suggestion from comparable listings, a monthly occupancy forecast, a listing-quality score, and a views-to-enquiries-to-bookings funnel. It reads the same PostgreSQL database read-only, verifies the JWTs this API issues, and is reached by the Angular app under `/insights`. Its seasonality figures are documented assumptions, not learned from RentMove data, and its backtest uses synthetic data only. Details and limits are in [insights/README.md](insights/README.md).
 
 ## API overview
 
-Auth: `POST /api/auth/register`, `POST /api/auth/login`
+Auth: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh` (refresh cookie), `POST /api/auth/logout`, `POST /api/account/sign-out-everywhere`
 
 Listings: `GET /api/properties`, `GET /api/properties/{id}`, `POST /api/properties` (OWNER, accepts `imageUrls: []`), `GET /api/properties/mine` (OWNER), `PATCH /api/properties/{id}/status` (OWNER), `POST /api/properties/{id}/images` (OWNER), `DELETE /api/properties/{id}/images/{imageId}` (OWNER)
 
-Rental search accepts `stayType=SHORT_TERM|LONG_TERM` and a paired `startDate` and `endDate` (`YYYY-MM-DD`, both inclusive). Listing writes accept `stayType=UNSPECIFIED|SHORT_TERM|LONG_TERM|BOTH`, `availableFrom` and `availableUntil`.
+Rental search accepts `stayType=SHORT_TERM|LONG_TERM` and a paired `startDate` and `endDate` (`YYYY-MM-DD`, both inclusive). For distance search pass `near=<place>` or `lat` and `lng`, with `radiusKm` (1–100, default 10); results then include `distanceKm`. Listing writes accept optional `latitude` and `longitude` for a pin. Listing writes accept `stayType=UNSPECIFIED|SHORT_TERM|LONG_TERM|BOTH`, `availableFrom` and `availableUntil`.
 
 Public search returns an array, now limited to 24 results by default. Use zero-based `page` and `size` (1–100) and inspect the `X-Has-More` response header to fetch subsequent pages. This is a change for clients that previously expected the complete catalogue in one response. Results can shift between pages as listings change.
 
@@ -317,7 +345,7 @@ Owner calendar: `GET /api/properties/{id}/calendar`, `POST /api/properties/{id}/
 
 Owner editing: `GET /api/properties/mine/{id}`, `PUT /api/properties/{id}`. The PUT replaces the ordered `imageUrls` list; its first item is the cover.
 
-Uploads: `POST /api/uploads/images` (OWNER, `multipart/form-data` field `file`), public file serving at `GET /api/uploads/files/{filename}`. Maximum 10 images per property, 8 MB per image; allowed types are JPG, PNG, WebP and GIF.
+Uploads: `POST /api/uploads/images` (OWNER, `multipart/form-data` field `file`), public file serving at `GET /api/uploads/files/{filename}`; append `-w480` before the extension, as `{id}-w480.jpg`, for a 480 px thumbnail, made on first request. Maximum 10 images per property, 8 MB per image; allowed types are JPG, PNG, WebP and GIF.
 
 Enquiries: `POST /api/enquiries`, `GET /api/enquiries/received` (OWNER), `GET /api/enquiries/sent`
 
@@ -362,6 +390,13 @@ Premium & dashboards: `GET /api/subscription`, `POST /api/subscription/subscribe
 | `ESIGN_STAMP_STATE` | `Kerala` | state label on the demo e-stamp |
 | `ESIGN_CONSENT_VERSION` | `ESIGN-CONSENT-2026-11` | consent text version stored with each signature |
 | `JWT_SECRET` | dev-only value | change before deploying |
+| `AUTH_ACCESS_MINUTES` | `15` | access-token lifetime |
+| `AUTH_REFRESH_DAYS` | `30` | refresh-token lifetime |
+| `AUTH_COOKIE_SECURE` | `false` | mark the refresh cookie `Secure`; required in `prod` |
+| `RATE_LIMITS_ENABLED` | `true` | apply the API's sign-in, upload and enquiry limits |
+| `FORWARD_HEADERS_STRATEGY` | `none` | `native` behind a trusted proxy, so rate limits and the audit log see the client's address |
+| `METRICS_TOKEN` | empty | basic-auth password for `/actuator/prometheus`; empty allows local requests only |
+| `PUBLIC_URL` | `http://localhost:4200` | site address used in email links |
 | `RENT_REMINDERS_ENABLED` | `true` | run the daily rent reminder job |
 | `RENT_REMINDERS_CRON` | `0 0 9 * * *` | when it runs (Spring cron, with seconds) |
 | `RENT_REMINDERS_ZONE` | `Asia/Kolkata` | time zone for the schedule and for "today" |
@@ -385,14 +420,14 @@ Premium & dashboards: `GET /api/subscription`, `POST /api/subscription/subscribe
 
 ## Important limitations
 
-The `prod` profile refuses the known development JWT secret, secrets shorter than 32 bytes, and enabled demo data. Supply a randomly generated secret through a secret manager; this guard alone does not make a deployment secure.
+The `prod` profile refuses the known development JWT secret, secrets shorter than 32 bytes, enabled demo data, and a refresh cookie not marked `Secure`. Supply a randomly generated secret through a secret manager; this guard alone does not make a deployment secure.
 
 - **Internal payments are mock; provider payments are gated.** Card/UPI "pay now", auto-debit, commission and subscriptions are mock ledger entries. The provider-backed checkout supports Razorpay test keys in lower environments and live keys only in `prod`, with signed webhooks, refunds, reconciliation and manual owner settlement. A real-money launch still requires merchant/marketplace approval, mandate APIs and independent security/financial review.
 - **Provider payments are implemented but not live-validated.** A capture after the hold expires becomes `LATE_CAPTURE` and needs operator refund/reconciliation; an unknown provider outcome locks retries until reconciled. The refund policy, webhook signatures and dupe protection are implemented and tested against a loopback stub only — no live merchant account has been used.
 - Mock payment writes now use durable idempotency keys, so concurrent bill/commission/subscription settlements create one ledger row. Provider checkout uses its own intent idempotency key and webhook event dedupe. Retries after an ambiguous provider outcome still require operator reconciliation.
 - **Agreements are click-to-accept, and the bundled eSign is a sandbox.** The owner can upload an externally signed PDF and both parties confirm that exact version, or both parties can use the sandbox eSign panel. The sandbox is **not** an Aadhaar eSign, contains a **demo** e-stamp and is **not legally binding**. Do not describe the demo as legally stamped or digitally signed. The production path (licence with an eSign ASP, Kerala e-stamping before execution, provider audit trail, registration boundary for 11-month terms and legal review) is documented in [docs/ROADMAP.md](docs/ROADMAP.md#production-esign-and-estamp).
-- Commission is charged once per signed agreement at the rate in force when the tenant accepts. Short-stay commission is retained from the owner payout at booking time; actual owner payouts are not transferred. Renewals, GST/TDS and invoice compliance are not implemented.
-- Uploaded property photos are public by design. They are checked by real file type (magic bytes) and decoded in full (JPEG, PNG, GIF; WebP structurally) and served as inert images (`nosniff`, a locked-down CSP, rate limit). Set `PHOTOS_BUCKET` to keep them in a private S3 bucket (see `docs/DEPLOY.md` section 3); they are still not resized or malware-scanned. The platform stores no identity documents and must not until a privacy, security and regulatory review is done. Operations scripts (backup, restore test, health alerts, load test) are in `scripts/ops/`; see `docs/DEPLOY.md` sections 5-7.
+- Commission is charged once per signed agreement at the rate in force when the tenant accepts. Short-stay commission is retained from the owner payout at booking time; actual owner payouts are not transferred. GST and TDS figures are guidance; RentMove does not file returns or issue GST tax invoices.
+- Uploaded property photos are public by design. They are checked by real file type (magic bytes) and decoded in full (JPEG, PNG, GIF; WebP structurally) and served as inert images (`nosniff`, a locked-down CSP, rate limit). Set `PHOTOS_BUCKET` to keep them in a private S3 bucket (see `docs/DEPLOY.md` section 3); they are resized and stripped of metadata but not malware-scanned. The platform stores no identity documents and must not until a privacy, security and regulatory review is done. Operations scripts (backup, restore test, health alerts, load test) are in `scripts/ops/`; see `docs/DEPLOY.md` sections 5-7.
 - Executed PDF uploads are private and encrypted at rest when supported by the configured S3 provider, but are not malware-scanned. Bucket policy, TLS, least-privilege credentials, lifecycle/retention, monitoring and backup/restore must be independently configured and reviewed before storing real documents. An object upload can succeed while its database transaction fails, leaving an orphan requiring controlled cleanup. Replaced versions remain in the bucket for retention review. The local demo seeder uses synthetic data and bypasses the document gate solely to create historical demo records; it cannot run with the `prod` profile.
 - **Long-term tenancies are advertising-only in the pilot.** Enquiries are the supported path. The agreement, eSign, renewal and invoicing code is retained for a later release but writes under `/api/agreements/**` are disabled in the `prod` profile; legal counsel, Kerala stamp duty/e-stamping and a licensed signing provider are still required.
-- Deposit escrow (holding the money) and in-app (live) notifications are not implemented; deposits are a shared record between owner and tenant. Inspection photos, like listing photos, are readable by anyone who has the URL. SMS/WhatsApp reminders are built but need a Twilio account, DLT registration and WhatsApp templates before they send anything. See `docs/ROADMAP.md`. Admin moderation and email notifications are implemented (see below) but have had no legal or operational review.
+- Deposit escrow (holding the money) is not implemented; deposits are a shared record between owner and tenant. The notification bell refreshes every minute rather than pushing live. Inspection and repair photos need a signed link, but anyone given a link can open it until it expires. SMS/WhatsApp reminders are built but need a Twilio account, DLT registration and WhatsApp templates before they send anything. See `docs/ROADMAP.md`. Admin moderation and email notifications are implemented (see below) but have had no legal or operational review.
