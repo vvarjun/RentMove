@@ -14,7 +14,7 @@ interface ModItem {
 @Component({
   standalone: true, imports: [CommonModule, FormsModule], template: `
 <main class="wrap">
- <p class="eyebrow">ADMIN</p>
+ 
  <h1>Listing moderation</h1>
  <p class="muted">Listings go live immediately. Flag one to hide it from search and its public page; the owner is emailed with your reason. Approve it to restore it.</p>
  <p class="notice" *ngIf="notice">{{notice}}</p><p class="error" *ngIf="error">{{error}}</p>

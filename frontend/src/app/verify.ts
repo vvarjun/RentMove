@@ -17,7 +17,7 @@ export interface Verified {
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
 <main class="wrap narrow verify-page">
  <a routerLink="/" class="verify-back">← RentMove</a>
- <p class="eyebrow">RENTMOVE VERIFICATION</p>
+ 
  <h1>Agreement verification</h1>
  <p class="muted">Check a code printed on a RentMove e-signed agreement. Personal data is masked and no documents are served here.</p>
  <form class="verify-form" (ngSubmit)="lookup()"><input [(ngModel)]="code" name="code" placeholder="RM-XXXXXXXXXX" aria-label="Verification code" autocomplete="off"><button type="submit" [disabled]="loading">{{loading?'Checking…':'Verify'}}</button></form>
@@ -25,7 +25,7 @@ export interface Verified {
  <article class="verify-card" *ngIf="v">
   <div class="verify-head">
    <span class="verify-seal" aria-hidden="true">✓</span>
-   <div><p class="eyebrow">RECORD FOUND</p><h2>{{v.propertyTitle}}</h2><p class="muted">{{v.propertyCity}} · {{v.startDate}} → {{v.endDate}}</p></div>
+   <div><h2>{{v.propertyTitle}}</h2><p class="muted">{{v.propertyCity}} · {{v.startDate}} → {{v.endDate}}</p></div>
    <span class="chip" [ngClass]="v.status">{{v.status}}</span>
   </div>
   <p class="notice" *ngIf="v.sandbox"><strong>SANDBOX RECORD.</strong> {{v.legalNotice}}</p>

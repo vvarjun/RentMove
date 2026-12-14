@@ -204,7 +204,7 @@ Demo accounts (password `password123`):
 | `demo.tenant@rentmove.local` | USER (long-term tenancy) |
 | `demo.tenant2@rentmove.local` | USER (short-term stay) |
 
-Demo photos use `picsum.photos` URLs, so an internet connection is needed to display them. Uploaded photos are stored locally under `uploads/` by default.
+Demo photos are Unsplash images loaded from `images.unsplash.com`, so an internet connection is needed to display them. Uploaded photos are stored locally under `uploads/` by default.
 
 ### Owner listing and photo editing
 

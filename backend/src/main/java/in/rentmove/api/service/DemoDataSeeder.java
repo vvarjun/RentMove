@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,13 +45,15 @@ public class DemoDataSeeder implements ApplicationRunner {
  private final DepositService deposits;
  private final InspectionService inspections;
  private final MaintenanceService maintenance;
+ private final JdbcTemplate jdbc;
 
  public DemoDataSeeder(UserRepository users,PropertyRepository properties,EnquiryRepository enquiries,PasswordEncoder passwords,
                        AgreementService agreements,BillingService billing,SubscriptionService subscriptions,
-                       DepositService deposits,InspectionService inspections,MaintenanceService maintenance){
+                       DepositService deposits,InspectionService inspections,MaintenanceService maintenance,
+                       JdbcTemplate jdbc){
   this.users=users;this.properties=properties;this.enquiries=enquiries;this.passwords=passwords;
   this.agreements=agreements;this.billing=billing;this.subscriptions=subscriptions;
-  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;
+  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;this.jdbc=jdbc;
  }
 
  @Override public void run(ApplicationArguments args){
@@ -66,37 +69,37 @@ public class DemoDataSeeder implements ApplicationRunner {
   Property kochi=property(owner,"Marine Drive 2BHK with backwater view",
     "Bright two-bedroom apartment a short walk from Marine Drive. Covered parking, lift, power backup and a balcony facing the backwaters.",
     "Kochi","Marine Drive",Property.Category.RENT,Property.PropertyType.APARTMENT,new BigDecimal("22000"),new BigDecimal("1150"),
-    "https://picsum.photos/seed/rentmove-kochi-1/1200/800",
-    "https://picsum.photos/seed/rentmove-kochi-2/1200/800",
-    "https://picsum.photos/seed/rentmove-kochi-3/1200/800");
+    "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=80");
 
   Property fortKochi=property(owner,"Heritage house near Fort Kochi beach",
     "Restored Kerala-style house with courtyard, three bedrooms and a large veranda. Five minutes from the beach and cafés.",
     "Kochi","Fort Kochi",Property.Category.RENT,Property.PropertyType.HOUSE,new BigDecimal("35000"),new BigDecimal("1800"),
-    "https://picsum.photos/seed/rentmove-fortkochi-1/1200/800",
-    "https://picsum.photos/seed/rentmove-fortkochi-2/1200/800");
+    "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1200&q=80");
 
   Property alleppey=property(owner,"Backwater cottage with private jetty",
     "Two-bedroom cottage on the Punnamada backwaters. Private jetty, canoe, outdoor dining deck and caretaker included.",
     "Alappuzha","Punnamada",Property.Category.RENT,Property.PropertyType.HOUSE,new BigDecimal("28000"),new BigDecimal("950"),
-    "https://picsum.photos/seed/rentmove-alleppey-1/1200/800",
-    "https://picsum.photos/seed/rentmove-alleppey-2/1200/800");
+    "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1593693397690-362cb9666fc2?auto=format&fit=crop&w=1200&q=80");
 
   Property munnar=property(owner,"Tea estate cottage in Munnar",
     "Cosy one-bedroom cottage inside a working tea estate. Morning valley views, fireplace and breakfast on request.",
     "Munnar","Chithirapuram",Property.Category.RENT,Property.PropertyType.HOUSE,new BigDecimal("18000"),new BigDecimal("700"),
-    "https://picsum.photos/seed/rentmove-munnar-1/1200/800",
-    "https://picsum.photos/seed/rentmove-munnar-2/1200/800");
+    "https://images.unsplash.com/photo-1518780664697-55e3ad937233?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1631510390389-c1e4fb20ff31?auto=format&fit=crop&w=1200&q=80");
 
   Property trivandrumPlot=property(owner,"Residential plot in Kazhakkoottam",
     "Clear-title 11-cent residential plot near Technopark, with road frontage, water connection and electricity nearby.",
     "Thiruvananthapuram","Kazhakkoottam",Property.Category.SALE,Property.PropertyType.PLOT,new BigDecimal("4500000"),new BigDecimal("4800"),
-    "https://picsum.photos/seed/rentmove-plot-1/1200/800");
+    "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80");
 
   Property kochiRoom=property(owner,"Furnished room for working professionals",
     "Single furnished room with attached bath in a quiet Panampilly Nagar home. Wi-Fi, housekeeping and kitchen access included.",
     "Kochi","Panampilly Nagar",Property.Category.RENT,Property.PropertyType.ROOM,new BigDecimal("9500"),new BigDecimal("350"),
-    "https://picsum.photos/seed/rentmove-room-1/1200/800");
+    "https://images.unsplash.com/photo-1586105251261-72a756497a11?auto=format&fit=crop&w=1200&q=80");
 
   LocalDate today=LocalDate.now();
 
@@ -117,6 +120,10 @@ public class DemoDataSeeder implements ApplicationRunner {
    billing.payInvoice(next.id(),tenant,new BillingService.PayRequest(
      next.amount().multiply(new BigDecimal("0.60")).setScale(2,java.math.RoundingMode.HALF_UP),
      Payment.Method.UPI,"DEMO-RENT-002","Partial rent payment"));
+   // Payments are stamped with the current time; move them to when they would have been paid
+   // so the owner's collections chart shows a history rather than one bar for this month.
+   backdate("DEMO-RENT-001",oldest.dueDate().minusDays(1));
+   backdate("DEMO-RENT-002",next.dueDate().plusDays(3));
   }
 
   BillingService.BillView electricity=billing.createBill(owner,new BillingService.NewBill(
@@ -205,5 +212,9 @@ public class DemoDataSeeder implements ApplicationRunner {
   p.imageUrl=images.length==0?null:images[0];
   for(int i=0;i<images.length;i++){PropertyImage img=new PropertyImage();img.property=p;img.url=images[i];img.sortOrder=i;p.images.add(img);}
   return properties.saveAndFlush(p);
+ }
+
+ private void backdate(String reference,LocalDate paidOn){
+  jdbc.update("update payments set paid_at=?::date + time '10:30' where reference=?",paidOn.toString(),reference);
  }
 }
