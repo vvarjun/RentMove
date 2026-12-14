@@ -15,7 +15,7 @@ The app is a working MVP, not a production-ready commercial platform. Most inter
 - A short-stay **simulation** remains available in non-production profiles: the guest accepts cancellation terms, receives a hold and can simulate payment to confirm a booking. Owners can cancel and record a simulated full refund; guests can cancel under the displayed policy. **No Razorpay call or real payment/refund occurs.** The simulation is disabled in `prod` and can be disabled elsewhere with `APP_SHORT_STAY_TEST_HOLDS=false`. Never use it with real customers or funds.
 - A separate **Razorpay test-mode short-stay checkout** is available in non-production profiles when `rzp_test_...` keys are configured. It creates a test order, verifies the checkout signature and captured payment, then confirms the held dates. Test refunds and late-capture reconciliation remain manual. See [Razorpay test checkout for short stays](#razorpay-test-checkout-for-short-stays).
 - **Land & plots section** — a dedicated home-page section lists plot ads for sale or lease, with a "See all plot ads" shortcut. Plots are advertising-only: no booking, agreement or payment, and the detail page tells buyers to verify title, approvals and boundaries directly with the owner.
-- Private enquiry conversations: owners and tenants can exchange messages about terms before the owner prepares an agreement. Use Refresh to check for replies; live notifications are not implemented.
+- Private enquiry conversations: owners and tenants can exchange messages about terms before the owner prepares an agreement. Use Refresh to check for replies; live in-app notifications are not implemented (the owner is emailed about a new enquiry, see below).
 - Multi-photo listings: owners upload up to 10 JPG/PNG/WebP/GIF photos per property (8 MB each); the first photo is the cover, and the detail page shows a thumbnail gallery
 - Angular 19 standalone UI for browse, login, owner dashboard and listing creation with drag-free photo upload
 
@@ -41,6 +41,7 @@ The app is a working MVP, not a production-ready commercial platform. Most inter
 2. `docker compose up -d db`
 3. `cd backend && mvn spring-boot:run` (API on `http://localhost:8080`, Swagger at `/swagger-ui.html`)
 4. `cd frontend && npm install && npm start` (UI on `http://localhost:4200`)
+5. Optional analytics service (Python / FastAPI): see [insights/README.md](insights/README.md). Run the API and the insights service with the same `JWT_SECRET`, then `cd insights && uvicorn app.main:app_factory --factory --port 8000`. The owner **Insights** page (nav bar) needs it.
 
 If port 8080 is already busy, run the API on another port with
 `mvn spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`, then start the UI with
@@ -79,6 +80,20 @@ The login page supports Google Sign-In through Google Identity Services:
 - Without a Client ID, the **local** profile enables a clearly labelled **“Continue with Google (demo)”** button that signs in a sample account (no Google account or credentials needed). Choose Tenant or Property owner with the dropdown. This fallback is disabled automatically in `prod` and can be turned off with `GOOGLE_DEMO_ENABLED=false`.
 
 The account menu in the header (avatar + display name) opens **Account details**, **Settings**, **Dashboard** and **Log out**. Settings includes the inactivity timeout used by the cookie-based session. Sign-in provider, name and email are stored with the session cookies. These are demo cookies, not server-issued HttpOnly sessions; production should use HttpOnly cookies and a proper OAuth backend flow.
+
+### Live Aadhaar eSign with Digio (optional)
+
+Off by default. When `DIGIO_ENABLED=true`, a pending long-term agreement also shows "Sign with Aadhaar eSign (Digio)". Either party gives consent and RentMove sends the agreement PDF to Digio. Digio emails each of the owner and the tenant a link to its hosted Aadhaar eSign page, so RentMove never sees an Aadhaar number or OTP. When Digio reports that **both** have signed, RentMove downloads the signed PDF, stores it privately, records its SHA-256, sets the agreement's signature mode and verification code, and activates the agreement after the usual availability recheck.
+
+1. Create a Digio account and get the client id and client secret (use the sandbox first: `https://ext.digio.in:444`).
+2. In the Digio dashboard, set the webhook URL to `https://<your-domain>/api/webhooks/digio`, subscribe to `doc.signed`, `doc.sign.failed` and `doc.sign.rejected`, and copy the webhook secret.
+3. Set `DIGIO_ENABLED=true`, `DIGIO_CLIENT_ID`, `DIGIO_CLIENT_SECRET`, `DIGIO_WEBHOOK_SECRET`. Set `DIGIO_SANDBOX=false` and `DIGIO_BASE_URL=https://api.digio.in` only for production.
+4. Optionally allow only Digio's webhook IPs at the proxy (listed in Digio's webhook FAQ).
+5. **Check the three API paths** (`DIGIO_PATH_CREATE`, `DIGIO_PATH_DETAILS`, `DIGIO_PATH_DOWNLOAD`) and the per-signer fields in `DigioClient.createSignRequest` against your Digio account's API reference. They could not be confirmed from the public documentation when this was written.
+
+Webhook requests are accepted only with a valid `X-Digio-Checksum` (HMAC-SHA256 of the raw body with the webhook secret). The payload is never trusted for the outcome: RentMove re-reads the document from Digio and seals only if Digio reports it `completed`. If a webhook is missed, "I have signed — check status" re-checks with Digio.
+
+Not handled here: **e-stamp**. Digio is used for the signatures only; buy and attach the stamp paper separately. The existing `/api/agreements/**` write gate in `prod` also blocks starting a signing request until you lift it. This is not legal advice: have an advocate confirm the flow, consent text and stamping before real parties use it.
 
 ### Sandbox eSign and e-stamp
 
@@ -220,6 +235,19 @@ To add clearly labelled short-stay demo listings to an existing demo database, r
 7. As the owner: create a utility bill, record a cash payment, settle commission, open **Premium** and subscribe.
 8. Compare the owner dashboard before/after Premium: the per-property outlook unlocks.
 
+## Moderation, notifications, ranking and draft agreements
+
+- **Admin moderation** — an `ADMIN` can flag a listing (with a reason) to hide it from search and its public page, and approve it again. Listings are published immediately; flagging is after the fact. API: `GET /api/admin/properties?moderation=ALL|FLAGGED|APPROVED`, `POST /api/admin/properties/{id}/flag`, `POST /api/admin/properties/{id}/approve`. The Angular **Moderation** page uses it. A flagged listing also rejects new enquiries, short-stay holds and agreements (a database rule, Flyway V20; the API answers 409), while existing holds, conversations and agreements continue. There is no sign-up path for admins; promote a user in the database (see `docs/DEPLOY.md`).
+- **Email notifications** — database triggers (Flyway V19) queue an email to `notification_outbox` for a new enquiry, a confirmed or cancelled short stay, and a flagged or restored listing. The `notifier` worker (`python -m app.notifier`, in `insights/`) delivers them: `NOTIFY_MODE=console` logs them, `smtp` sends them. A notification failure never breaks the action that triggered it. Delivery is at-least-once.
+- **Rent reminders** — a daily job in the API (09:00 India time, Flyway V22) emails the tenant about each unpaid rent invoice on an active tenancy: once 1-3 days before the due date, once on the due date, then up to 3 times a week apart while it is overdue. The owner gets one email when an invoice first goes overdue. On **Rent & bills** an owner can turn automatic reminders off per tenancy and press **Send reminder** on any open invoice (once a day per invoice). Every reminder has a dedupe key in `notification_outbox`, so re-runs, missed days and several API instances never send the same one twice; the `notifier` worker delivers them. Invoices more than 3 weeks overdue when reminders first see them get no automatic email. API: `POST /api/invoices/{id}/remind`, `PUT /api/invoices/reminders/agreements/{agreementId}` `{"enabled":false}`. Email only: SMS and WhatsApp are not implemented.
+- **Search ranking** — results are ordered Premium hosts first, then by a 0-100 listing-completeness score (`listing_quality_score`, kept in step with `insights/app/analytics/quality.py` by a parity test), then newest.
+- **Draft rent agreement** — the **Download draft agreement (PDF)** button on the Agreements page asks the insights service to generate a clause-based draft of an 11-month residential rent agreement. It is a starting draft with default clauses labelled as such, not legal advice, not stamped and not a legal instrument. Disabled by default in production (`INSIGHTS_ENV=prod`) until the template has had legal review.
+- **Deployment** — Dockerfiles for every service, `docker-compose.prod.yml` and `docs/DEPLOY.md` for a staging/demo deployment on AWS.
+
+## Insights service (FastAPI)
+
+`insights/` is a separate Python service for owner analytics: a nightly-rate suggestion from comparable listings, a monthly occupancy forecast, a listing-quality score, and a views-to-enquiries-to-bookings funnel. It reads the same PostgreSQL database read-only, verifies the JWTs this API issues, and is reached by the Angular app under `/insights`. Its seasonality figures are documented assumptions, not learned from RentMove data, and its backtest uses synthetic data only. Details and limits are in [insights/README.md](insights/README.md).
+
 ## API overview
 
 Auth: `POST /api/auth/register`, `POST /api/auth/login`
@@ -277,10 +305,16 @@ Premium & dashboards: `GET /api/subscription`, `POST /api/subscription/subscribe
 | `ESIGN_PROVIDER` | `sandbox` | eSign adapter. Only `sandbox` is bundled; it is not legally binding. |
 | `ESIGN_OTP_TTL_MINUTES` | `10` | sandbox OTP lifetime |
 | `ESIGN_MAX_OTP_ATTEMPTS` | `5` | wrong OTP attempts before the request fails |
-| `ESIGN_SANDBOX_STAMP_DUTY` | `200` | demo e-stamp duty recorded, not purchased or remitted |
+| `ESIGN_SANDBOX_STAMP_DUTY` | `500` | demo e-stamp duty recorded, not purchased or remitted |
 | `ESIGN_STAMP_STATE` | `Kerala` | state label on the demo e-stamp |
 | `ESIGN_CONSENT_VERSION` | `ESIGN-CONSENT-2026-11` | consent text version stored with each signature |
 | `JWT_SECRET` | dev-only value | change before deploying |
+| `RENT_REMINDERS_ENABLED` | `true` | run the daily rent reminder job |
+| `RENT_REMINDERS_CRON` | `0 0 9 * * *` | when it runs (Spring cron, with seconds) |
+| `RENT_REMINDERS_ZONE` | `Asia/Kolkata` | time zone for the schedule and for "today" |
+| `RENT_REMINDERS_LEAD_DAYS` | `3` | how many days before the due date the "due soon" email can go (0 turns it off) |
+| `RENT_REMINDERS_OVERDUE_EVERY_DAYS` | `7` | gap between overdue reminders |
+| `RENT_REMINDERS_MAX_OVERDUE` | `3` | overdue reminders per invoice (0 turns them off) |
 | `UPLOAD_DIR` | `uploads` | directory for uploaded property photos (served at `/api/uploads/files/**`) |
 | `DEMO_DATA` | `false` | seed the demo accounts, listings and rental history on startup |
 | `RAZORPAY_KEY_ID` | empty | Razorpay **test** key ID (`rzp_test_...`) |
@@ -299,7 +333,7 @@ The `prod` profile refuses the known development JWT secret, secrets shorter tha
 - Mock payment writes now use durable idempotency keys, so concurrent bill/commission/subscription settlements create one ledger row. Provider checkout uses its own intent idempotency key and webhook event dedupe. Retries after an ambiguous provider outcome still require operator reconciliation.
 - **Agreements are click-to-accept, and the bundled eSign is a sandbox.** The owner can upload an externally signed PDF and both parties confirm that exact version, or both parties can use the sandbox eSign panel. The sandbox is **not** an Aadhaar eSign, contains a **demo** e-stamp and is **not legally binding**. Do not describe the demo as legally stamped or digitally signed. The production path (licence with an eSign ASP, Kerala e-stamping before execution, provider audit trail, registration boundary for 11-month terms and legal review) is documented in [docs/ROADMAP.md](docs/ROADMAP.md#production-esign-and-estamp).
 - Commission is charged once per signed agreement at the rate in force when the tenant accepts. Short-stay commission is retained from the owner payout at booking time; actual owner payouts are not transferred. Renewals, GST/TDS and invoice compliance are not implemented.
-- Uploaded property photos are stored on the local filesystem and served without authentication. For production, use object storage (S3 or similar) with image resizing, malware scanning and access controls. Avoid storing real identity documents until privacy, security and regulatory review.
+- Uploaded property photos are public by design. They are checked by real file type (magic bytes) and decoded in full (JPEG, PNG, GIF; WebP structurally) and served by nginx as inert images (`nosniff`, a locked-down CSP, rate limit), but they still live on local disk: for production use object storage with resizing and malware scanning. The platform stores no identity documents and must not until a privacy, security and regulatory review is done. Operations scripts (backup, restore test, health alerts, load test) are in `scripts/ops/`; see `docs/DEPLOY.md` sections 5-7.
 - Executed PDF uploads are private and encrypted at rest when supported by the configured S3 provider, but are not malware-scanned. Bucket policy, TLS, least-privilege credentials, lifecycle/retention, monitoring and backup/restore must be independently configured and reviewed before storing real documents. An object upload can succeed while its database transaction fails, leaving an orphan requiring controlled cleanup. Replaced versions remain in the bucket for retention review. The local demo seeder uses synthetic data and bypasses the document gate solely to create historical demo records; it cannot run with the `prod` profile.
 - **Long-term tenancies are advertising-only in the pilot.** Enquiries are the supported path. The agreement, eSign, renewal and invoicing code is retained for a later release but writes under `/api/agreements/**` are disabled in the `prod` profile; legal counsel, Kerala stamp duty/e-stamping and a licensed signing provider are still required.
-- `ADMIN` moderation, reminders/notifications, deposit escrow and move-in/out inspections are not implemented. See `docs/ROADMAP.md`.
+- Deposit escrow, move-in/out inspections, in-app (live) notifications and SMS/WhatsApp reminders are not implemented (rent reminders are email only). See `docs/ROADMAP.md`. Admin moderation and email notifications are implemented (see below) but have had no legal or operational review.

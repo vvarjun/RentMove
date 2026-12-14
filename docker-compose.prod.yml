@@ -1,0 +1,74 @@
+# Single-host deployment (e.g. one EC2 instance):  docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Only the web container is published. The database and services stay on the private compose network.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rentmove
+      POSTGRES_USER: rentmove
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: ["rentmove_db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rentmove -d rentmove"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/rentmove
+      DB_USER: rentmove
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:?set CORS_ORIGIN}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      APP_AGREEMENT_BUCKET: ${APP_AGREEMENT_BUCKET:-}
+      APP_AGREEMENT_REGION: ${APP_AGREEMENT_REGION:-ap-south-1}
+    volumes:
+      - uploads:/data/uploads
+      - private_agreements:/app/private-agreements
+
+  insights:
+    build: ./insights
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://rentmove:${DB_PASSWORD}@db:5432/rentmove
+      JWT_SECRET: ${JWT_SECRET}
+      INSIGHTS_ENV: ${INSIGHTS_ENV:-dev}
+      AGREEMENT_GENERATION_ENABLED: ${AGREEMENT_GENERATION_ENABLED:-}
+
+  notifier:
+    build: ./insights
+    restart: unless-stopped
+    command: ["python", "-m", "app.notifier"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://rentmove:${DB_PASSWORD}@db:5432/rentmove
+      NOTIFY_MODE: ${NOTIFY_MODE:-console}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-RentMove <no-reply@rentmove.local>}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [backend, insights]
+    ports: ["80:80"]
+
+volumes:
+  rentmove_db:
+  uploads:
+  private_agreements:

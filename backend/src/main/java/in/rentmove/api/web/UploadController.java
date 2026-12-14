@@ -32,9 +32,16 @@ public class UploadController {
   String contentType=file.getContentType()==null?"":file.getContentType().toLowerCase(Locale.ROOT);
   String extension=TYPES.get(contentType);
   if(extension==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Only JPG, PNG, WebP and GIF images are allowed");
+  byte[] data;
+  try{data=file.getBytes();}  // at most 8 MB (checked above)
+  catch(IOException e){throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Could not read the image");}
+  // The declared type comes from the client: check the signature, then that the whole file really decodes as that image.
+  byte[] head=java.util.Arrays.copyOf(data,Math.min(data.length,ImageSignature.HEADER_BYTES));
+  if(!extension.equals(ImageSignature.detect(head))||!ImageVerifier.isValid(data,extension))
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The file is not a valid JPG, PNG, WebP or GIF image");
   String filename=UUID.randomUUID().toString().replace("-","")+"."+extension;
   try{
-   Files.copy(file.getInputStream(),root.resolve(filename),StandardCopyOption.REPLACE_EXISTING);
+   Files.write(root.resolve(filename),data);
   }catch(IOException e){
    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Could not store the image");
   }

@@ -41,7 +41,7 @@ public class EsignService {
    @Value("${app.esign.provider:sandbox}") String providerId,
    @Value("${app.esign.consent-version:ESIGN-CONSENT-2026-11}") String consentVersion,
    @Value("${app.esign.max-otp-attempts:5}") int maxAttempts,
-   @Value("${app.esign.sandbox-stamp-duty:200}") BigDecimal stampDuty,
+   @Value("${app.esign.sandbox-stamp-duty:500}") BigDecimal stampDuty,
    @Value("${app.esign.stamp-state:Kerala}") String stampState){
   this.jdbc=jdbc;this.agreements=agreements;this.draftPdf=draftPdf;this.signedPdf=signedPdf;this.store=store;
   this.providers=providers.stream().collect(Collectors.toMap(EsignProvider::id,Function.identity()));

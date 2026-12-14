@@ -42,6 +42,7 @@ export interface Invoice {
   id: number; invoiceNumber: string; agreementId: number; propertyId: number; propertyTitle: string; tenantName: string;
   tenantEmail: string; ownerName: string; periodStart: string; periodEnd: string; dueDate: string; amount: number;
   amountPaid: number; balance: number; status: string; overdue: boolean; paidAt?: string; createdAt: string;
+  lastReminderAt?: string; remindersEnabled: boolean;
 }
 export interface Bill {
   id: number; agreementId: number; propertyId: number; propertyTitle: string; billType: string; provider?: string;
@@ -183,6 +184,7 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
 
     <div class="agreement-actions">
      <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadDraft(a)">Download review draft</button>
+     <button *ngIf="a.termType==='LONG_TERM'" class="secondary" (click)="downloadAgreement(a)">Download draft agreement (PDF)</button>
      <ng-container *ngIf="owner">
       <a class="btn secondary" [routerLink]="['/calendar',a.propertyId]">Calendar / hold</a>
       <button *ngIf="a.status==='PENDING_OWNER' && a.termType!=='LONG_TERM'" (click)="approve(a)">Approve listed terms</button>
@@ -199,6 +201,17 @@ interface ReceivedEnquiry {id:number;propertyId:number;propertyCategory:string;p
       <button *ngIf="a.status==='ACTIVE' && a.autoDebitEnabled" class="secondary" (click)="revokeMandate(a)">Revoke auto-debit</button>
       <button *ngIf="a.status==='ACTIVE'" class="danger" (click)="terminate(a)">End tenancy</button>
      </ng-container>
+    </div>
+
+    <div class="agreement-section esign" *ngIf="digio[a.id] as d">
+     <p class="section-label">SIGN WITH AADHAAR eSIGN (DIGIO)</p>
+     <p class="esign-mode"><span class="chip PENDING" *ngIf="d.mode==='SANDBOX'">PROVIDER TEST MODE</span> {{d.notice}}</p>
+     <div class="esign-form" *ngIf="d.canStart">
+      <label><input type="checkbox" [(ngModel)]="digioConsent[a.id]"> I agree to sign this agreement electronically with my Aadhaar through Digio, and to RentMove sharing the agreement with Digio for signing.</label>
+      <button type="button" [disabled]="digioBusy[a.id]" (click)="startDigio(a)">{{digioBusy[a.id]?'Sending…':'Send to both parties for signing'}}</button>
+     </div>
+     <button type="button" *ngIf="d.requestStatus==='REQUESTED'" [disabled]="digioBusy[a.id]" (click)="refreshDigio(a)">I have signed — check status</button>
+     <p class="error" *ngIf="digioErrors[a.id]">{{digioErrors[a.id]}}</p>
     </div>
 
     <div class="agreement-section esign" *ngIf="a.termType==='LONG_TERM' && (a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')">
@@ -291,6 +304,10 @@ export class RentalsComponent {
   esignOtps:Record<number,{requestId:number;otp:string;shown:string}>={};
   esignErrors:Record<number,string>={};
   esignBusy:Record<number,boolean>={};
+  digio:Record<number,{requestStatus:string;mode:string;notice:string;canStart:boolean}>={};
+  digioConsent:Record<number,boolean>={};
+  digioBusy:Record<number,boolean>={};
+  digioErrors:Record<number,string>={};
   renewals: Renewal[] = []; renewalNote = ''; endAuto = true;
   form: any = { propertyId: null, tenantEmail: '', rentAmount: null, depositAmount: null, termType: 'LONG_TERM', billingDay: new Date().getDate() > 28 ? 28 : new Date().getDate(), startDate: new Date().toISOString().slice(0,10), endDate: elevenMonthEnd(new Date().toISOString().slice(0,10)), notes: '' };
   constructor(){
@@ -307,7 +324,27 @@ export class RentalsComponent {
   load(){ this.http.get<Agreement[]>(`${api}/agreements`).subscribe({next:x=>{this.agreements=x;this.error='';for(const a of x)if(a.termType==='LONG_TERM'){this.loadDocument(a);if(a.status==='PENDING_OWNER'||a.status==='PENDING_TENANT')this.loadEsign(a);}},error:e=>this.error=message(e,'Please log in.')}); this.loadRenewals(); if(this.owner) this.http.get<PropertyOption[]>(`${api}/properties/mine`).subscribe(x=>this.properties=x.filter(p=>p.category==='RENT'&&p.status==='ACTIVE')); }
   get canCreate(){const f=this.form;return !!f.propertyId && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.tenantEmail||'') && Number(f.rentAmount)>0 && !!f.startDate && !!f.endDate && f.endDate>f.startDate && f.endDate<=elevenMonthEnd(f.startDate) && Number(f.billingDay)>=1 && Number(f.billingDay)<=28;}
   onStartChange(){if(!this.form.startDate)return;const max=elevenMonthEnd(this.form.startDate);if(this.endAuto||!this.form.endDate||this.form.endDate<=this.form.startDate||this.form.endDate>max){this.form.endDate=max;this.endAuto=true;}}
+  loadDigio(a:Agreement){
+    // 404 means Digio signing is not switched on for this deployment, so the panel simply stays hidden.
+    this.http.get<{requestStatus:string;mode:string;notice:string;canStart:boolean}>(`${api}/agreements/${a.id}/esign/digio`).subscribe({next:d=>this.digio[a.id]=d,error:()=>delete this.digio[a.id]});
+  }
+  startDigio(a:Agreement){
+    if(!this.digioConsent[a.id]){this.digioErrors[a.id]='Tick the consent box first.';return;}
+    this.digioBusy[a.id]=true;this.digioErrors[a.id]='';
+    this.http.post<{requestStatus:string;mode:string;notice:string;canStart:boolean}>(`${api}/agreements/${a.id}/esign/digio`,{consent:true}).subscribe({
+      next:d=>{this.digioBusy[a.id]=false;this.digio[a.id]=d;},
+      error:e=>{this.digioBusy[a.id]=false;this.digioErrors[a.id]=message(e,'Could not send the agreement for signing.');}
+    });
+  }
+  refreshDigio(a:Agreement){
+    this.digioBusy[a.id]=true;this.digioErrors[a.id]='';
+    this.http.post<{requestStatus:string;mode:string;notice:string;canStart:boolean}>(`${api}/agreements/${a.id}/esign/digio/refresh`,{}).subscribe({
+      next:d=>{this.digioBusy[a.id]=false;this.digio[a.id]=d;if(d.requestStatus==='SIGNED')this.load();},
+      error:e=>{this.digioBusy[a.id]=false;this.digioErrors[a.id]=message(e,'Could not check the signing status.');}
+    });
+  }
   loadEsign(a:Agreement){
+    this.loadDigio(a);
     if(!this.esignForms[a.id])this.esignForms[a.id]={aadhaarLast4:'',consent:false,acceptSandbox:false};
     this.http.get<EsignStatus>(`${api}/agreements/${a.id}/esign`).subscribe({next:e=>this.esign[a.id]=e,error:()=>delete this.esign[a.id]});
   }
@@ -351,6 +388,7 @@ export class RentalsComponent {
     this.http.post(`${api}/agreements`,body).subscribe({next:()=>{this.notice='Draft agreement created. Send it to the tenant when ready.';this.error='';this.form.tenantEmail='';this.form.notes='';this.load();},error:e=>this.error=message(e,'Could not create the agreement.')});
   }
   send(a:Agreement){ this.act(a,'send','Agreement sent to the tenant.'); }
+  downloadAgreement(a:Agreement){this.http.get(`/insights/agreements/${a.id}/document.pdf`,{responseType:'blob'}).subscribe({next:blob=>{const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`rentmove-draft-agreement-${a.id}.pdf`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.notice='Draft agreement downloaded. It is a starting draft: have it reviewed, stamped and signed properly before relying on it.';this.error='';},error:e=>{this.error=e?.status===503?'Draft agreements are turned off in this environment.':e?.status===422?'This agreement cannot be drafted: it needs a long-term term of 11 months or less, with Latin-1 text only.':'Could not create the draft agreement. Check that the insights service is running.';}});}
   downloadDraft(a:Agreement){this.http.get(`${api}/agreements/${a.id}/draft.pdf`,{responseType:'blob'}).subscribe({next:blob=>{const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`rentmove-review-draft-${a.id}.pdf`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.notice='Review draft downloaded. It is not a signed or legally reviewed agreement.';this.error='';},error:()=>this.error='Could not create the review draft. The current PDF supports Latin-1 text only.'});}
   accept(a:Agreement){ this.act(a,'accept','Agreement accepted. Rent invoices are now live.'); }
   approve(a:Agreement){if(window.confirm('Approve this request on the listed rent, deposit, dates and owner conditions? Tenant questions or requested changes are not included in those terms.'))this.act(a,'approve','Request approved on the listed terms. Rent invoices are now live.');}
@@ -384,6 +422,11 @@ export class RentalsComponent {
   </ng-container>
  </div>
 
+ <div class="panel" *ngIf="owner && tenancies.length" style="margin-bottom:16px">
+  <h3 style="margin-top:0">Automatic rent reminders</h3>
+  <p class="muted">RentMove emails the tenant 3 days before rent is due, on the due date, and up to 3 times a week apart while it stays unpaid. You get one email when rent becomes overdue.</p>
+  <label *ngFor="let t of tenancies" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" style="width:auto" [checked]="t.enabled" (change)="toggleReminders(t,$any($event.target).checked)"> {{t.propertyTitle}} · {{t.tenantName}}</label>
+ </div>
  <p *ngIf="!invoices.length" class="muted">No rent invoices yet. Invoices appear when an agreement becomes active.</p>
  <div class="panel" style="overflow:auto" *ngIf="invoices.length">
   <table class="data">
@@ -392,10 +435,10 @@ export class RentalsComponent {
     <td><strong>{{i.invoiceNumber}}</strong><br><small>{{owner?i.tenantName:i.ownerName}}</small></td>
     <td>{{i.propertyTitle}}</td>
     <td><small>{{i.periodStart}} → {{i.periodEnd}}</small></td>
-    <td>{{i.dueDate}}<br><small *ngIf="i.overdue" class="warn">Overdue</small></td>
+    <td>{{i.dueDate}}<br><small *ngIf="i.overdue" class="warn">Overdue</small><small *ngIf="owner && i.lastReminderAt" class="muted"><br>Reminded {{i.lastReminderAt|date:'d MMM'}}</small></td>
     <td><strong>₹{{i.amount|number:'1.0-0'}}</strong><br><small>paid ₹{{i.amountPaid|number:'1.0-0'}}</small></td>
     <td><span class="chip" [ngClass]="i.status">{{i.status.replace('_',' ')}}</span></td>
-    <td><div class="actions"><button *ngIf="i.balance>0" (click)="pay(i)">{{owner?'Record payment':'Simulate payment'}}</button><button *ngIf="!owner && i.balance>0" (click)="sandboxPay(i)">{{payMode==='LIVE'?'Pay with Razorpay':'Razorpay test checkout'}}</button></div></td>
+    <td><div class="actions"><button *ngIf="i.balance>0" (click)="pay(i)">{{owner?'Record payment':'Simulate payment'}}</button><button *ngIf="owner && i.balance>0 && i.status!=='VOID'" class="secondary" (click)="remind(i)">Send reminder</button><button *ngIf="!owner && i.balance>0" (click)="sandboxPay(i)">{{payMode==='LIVE'?'Pay with Razorpay':'Razorpay test checkout'}}</button></div></td>
    </tr></tbody>
   </table>
  </div>
@@ -405,10 +448,14 @@ export class InvoicesComponent {
   http=inject(HttpClient); owner=role()==='OWNER'; invoices:Invoice[]=[]; method=this.owner?'CASH':'UPI'; notice=''; error='';
   payMode='TEST'; payAvailable=true;
   constructor(){this.load();if(!this.owner)this.http.get<{mode:string;available:boolean}>(`${api}/payments/checkout/config`).subscribe({next:c=>{this.payMode=c.mode;this.payAvailable=c.available},error:()=>this.payAvailable=false});}
-  load(){this.http.get<Invoice[]>(`${api}/invoices`).subscribe({next:x=>{this.invoices=x;this.error=''},error:e=>this.error=message(e,'Please log in.')});}
+  tenancies:{agreementId:number;propertyTitle:string;tenantName:string;enabled:boolean}[]=[];
+  load(){this.http.get<Invoice[]>(`${api}/invoices`).subscribe({next:x=>{this.invoices=x;this.tenancies=this.tenancyList(x);this.error=''},error:e=>this.error=message(e,'Please log in.')});}
+  private tenancyList(list:Invoice[]){const m=new Map<number,{agreementId:number;propertyTitle:string;tenantName:string;enabled:boolean}>();for(const i of list)if(!m.has(i.agreementId))m.set(i.agreementId,{agreementId:i.agreementId,propertyTitle:i.propertyTitle,tenantName:i.tenantName,enabled:i.remindersEnabled});return[...m.values()];}
   get outstanding(){return this.invoices.filter(i=>i.balance>0&&i.status!=='VOID').reduce((s,i)=>s+i.balance,0);}
   get overdue(){return this.invoices.filter(i=>i.balance>0&&i.status!=='VOID'&&i.overdue).reduce((s,i)=>s+i.balance,0);}
   get openCount(){return this.invoices.filter(i=>i.balance>0&&i.status!=='VOID').length;}
+  remind(i:Invoice){this.http.post<Invoice>(`${api}/invoices/${i.id}/remind`,{}).subscribe({next:()=>{this.notice=`Reminder emailed to ${i.tenantName}.`;this.error='';this.load();},error:e=>this.error=message(e,'Could not send the reminder.')});}
+  toggleReminders(t:{agreementId:number;tenantName:string},enabled:boolean){this.http.put(`${api}/invoices/reminders/agreements/${t.agreementId}`,{enabled}).subscribe({next:()=>{this.notice=enabled?`Automatic reminders on for ${t.tenantName}.`:`Automatic reminders off for ${t.tenantName}.`;this.error='';this.load();},error:e=>{this.error=message(e,'Could not change reminders.');this.load();}});}
   pay(i:Invoice){const path=this.owner?`${api}/invoices/${i.id}/record-payment`:`${api}/invoices/${i.id}/pay`;this.http.post(path,{method:this.method}).subscribe({next:()=>{this.notice=this.owner?'Payment recorded.':'Payment successful (mock).';this.error='';this.load();},error:e=>this.error=message(e,'Payment could not be recorded.')});}
   async sandboxPay(i:Invoice){
     this.error='';this.notice='';

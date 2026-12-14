@@ -5,6 +5,7 @@ dist/
 uploads/
 private-agreements/
 .env
+.env.prod
 backend/application-local-secrets.yml
 .idea/
 .DS_Store

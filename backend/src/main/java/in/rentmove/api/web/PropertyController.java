@@ -35,8 +35,8 @@ import java.util.Map; import java.util.stream.Collectors;
      and not exists (select 1 from agreements a where a.property_id=p.id and a.status='ACTIVE' and a.start_date<=c.day and (a.end_date is null or a.end_date>=c.day))
      and not exists (select 1 from calendar_blocks b where b.property_id=p.id and b.cancelled_at is null and (b.kind='BLOCK' or b.expires_at>now()) and b.start_date<=c.day and b.end_date>=c.day)
      and not exists (select 1 from short_stay_bookings s where s.property_id=p.id and (s.status='CONFIRMED' or (s.status='HELD' and s.hold_expires_at>now())) and s.check_in<=c.day and s.check_out>=c.day)
-   ) availability where p.status='ACTIVE' and availability.next_date is not null
-   """:"select p.id from properties p where p.status='ACTIVE'");List<Object> args=new ArrayList<>();
+   ) availability where p.status='ACTIVE' and p.moderation_status='APPROVED' and availability.next_date is not null
+   """:"select p.id from properties p where p.status='ACTIVE' and p.moderation_status='APPROVED'");List<Object> args=new ArrayList<>();
   if(city!=null&&!city.isBlank()){sql.append(" and lower(p.city) like ? escape '!'");args.add("%"+city.trim().toLowerCase(java.util.Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%");}
   if(category!=null){sql.append(" and p.category=?");args.add(category.name());}
   if(type!=null){sql.append(" and p.property_type=?");args.add(type.name());}
@@ -47,7 +47,7 @@ import java.util.Map; import java.util.stream.Collectors;
    sql.append(" and p.available_from<=? and p.available_until>=? and not exists (select 1 from agreements a where a.property_id=p.id and a.status='ACTIVE' and a.start_date<=? and (a.end_date is null or a.end_date>=?)) and not exists (select 1 from calendar_blocks b where b.property_id=p.id and b.cancelled_at is null and (b.kind='BLOCK' or b.expires_at>now()) and b.start_date<=? and b.end_date>=?) and not exists (select 1 from short_stay_bookings s where s.property_id=p.id and (s.status='CONFIRMED' or (s.status='HELD' and s.hold_expires_at>now())) and s.check_in<=? and s.check_out>=?)");
    args.add(startDate);args.add(endDate);args.add(endDate);args.add(startDate);args.add(endDate);args.add(startDate);args.add(endDate);args.add(startDate);
   }
-  sql.append(" order by (select count(*) from subscriptions s where s.owner_id=p.owner_id and s.plan='PREMIUM' and s.status='ACTIVE' and (s.expires_at is null or s.expires_at>now())) desc, p.created_at desc, p.id desc limit ? offset ?");args.add(size+1);args.add((long)page*size);
+  sql.append(" order by (select count(*) from subscriptions s where s.owner_id=p.owner_id and s.plan='PREMIUM' and s.status='ACTIVE' and (s.expires_at is null or s.expires_at>now())) desc, listing_quality_score(p.id) desc, p.created_at desc, p.id desc limit ? offset ?");args.add(size+1);args.add((long)page*size);
   Map<Long,LocalDate> availableDates=new java.util.HashMap<>();
   List<Long> ids=jdbc.query(sql.toString(),(rs,n)->{long id=rs.getLong("id");if(longBrowse)availableDates.put(id,rs.getObject("next_date",LocalDate.class));return id;},args.toArray());boolean hasMore=ids.size()>size;
   if(hasMore)ids=ids.subList(0,size);
@@ -61,7 +61,7 @@ import java.util.Map; import java.util.stream.Collectors;
   p.securityDeposit=r.securityDeposit();p.rentalConditions=r.rentalConditions()==null?null:r.rentalConditions().trim();
   p.nightlyRate=r.nightlyRate();
  }
- @GetMapping("/{id}") public Listing get(@PathVariable Long id){Property p=props.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));if(p.status!=Property.Status.ACTIVE)throw new ResponseStatusException(HttpStatus.NOT_FOUND);return dto(p);}
+ @GetMapping("/{id}") public Listing get(@PathVariable Long id){Property p=props.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));if(p.status!=Property.Status.ACTIVE)throw new ResponseStatusException(HttpStatus.NOT_FOUND);if("FLAGGED".equals(jdbc.queryForObject("select moderation_status from properties where id=?",String.class,id)))throw new ResponseStatusException(HttpStatus.NOT_FOUND);return dto(p);}
  @GetMapping("/mine") public List<Listing> mine(Authentication a){return props.findByOwnerIdOrderByIdDesc(current(a).id).stream().map(this::dto).toList();}
  @GetMapping("/mine/{id}") public Listing mineOne(@PathVariable Long id,Authentication a){return dto(owned(id,a));}
  @PutMapping("/{id}") @org.springframework.transaction.annotation.Transactional public Listing update(@PathVariable Long id,@Valid @RequestBody Create r,Authentication a){
