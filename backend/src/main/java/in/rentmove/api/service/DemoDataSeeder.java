@@ -98,7 +98,7 @@ public class DemoDataSeeder implements ApplicationRunner {
   // Long-term tenancy with a payment history and an outstanding balance.
   AgreementService.View longTerm=agreements.create(owner,new AgreementService.CreateRequest(
     kochi.id,TENANT_EMAIL,new BigDecimal("22000"),new BigDecimal("44000"),5,
-    today.minusMonths(2).withDayOfMonth(1),null,Agreement.TermType.LONG_TERM,
+    today.minusMonths(2).withDayOfMonth(1),today.minusMonths(2).withDayOfMonth(1).plusMonths(11).minusDays(1),Agreement.TermType.LONG_TERM,
     "11-month tenancy. Rent due on the 5th. Water and electricity billed separately."));
   agreements.send(longTerm.id(),owner);
   agreements.activateDemo(longTerm.id(),tenant);

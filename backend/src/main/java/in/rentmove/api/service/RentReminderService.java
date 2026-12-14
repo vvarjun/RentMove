@@ -1,0 +1,134 @@
+package in.rentmove.api.service;
+
+import in.rentmove.api.model.Agreement;
+import in.rentmove.api.model.AppUser;
+import in.rentmove.api.model.RentInvoice;
+import in.rentmove.api.repo.AgreementRepository;
+import in.rentmove.api.repo.RentInvoiceRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Optional;
+
+/**
+ * Emails tenants before and after rent is due. Runs once a day (09:00 India time by default) and
+ * writes to notification_outbox; the insights notifier worker delivers the emails.
+ *
+ * <p>Safe to run on several API instances and to re-run: every email has a dedupe key and the outbox
+ * ignores duplicates. Each agreement and invoice is handled in its own transaction, so one bad row
+ * never stops the rest.
+ */
+@Service public class RentReminderService {
+ private static final Logger log = LoggerFactory.getLogger(RentReminderService.class);
+ private static final String INSERT = "INSERT INTO notification_outbox(kind,recipient_email,subject,body,dedupe_key) "
+   + "VALUES (?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING";
+
+ public record RunSummary(int agreements, int invoicesChecked, int emailsQueued, int failures) {}
+
+ private final AgreementRepository agreements;
+ private final RentInvoiceRepository invoices;
+ private final BillingService billing;
+ private final JdbcTemplate jdbc;
+ private final TransactionTemplate tx;
+ private final boolean enabled;
+ private final ZoneId zone;
+ private final RentReminderPlan.Settings settings;
+
+ public RentReminderService(AgreementRepository agreements, RentInvoiceRepository invoices, BillingService billing,
+                            JdbcTemplate jdbc, TransactionTemplate tx,
+                            @Value("${app.reminders.enabled:true}") boolean enabled,
+                            @Value("${app.reminders.zone:Asia/Kolkata}") String zone,
+                            @Value("${app.reminders.lead-days:3}") int leadDays,
+                            @Value("${app.reminders.overdue-every-days:7}") int overdueEveryDays,
+                            @Value("${app.reminders.max-overdue:3}") int maxOverdue) {
+  this.agreements = agreements; this.invoices = invoices; this.billing = billing; this.jdbc = jdbc; this.tx = tx;
+  this.enabled = enabled; this.zone = ZoneId.of(zone);
+  this.settings = new RentReminderPlan.Settings(leadDays, overdueEveryDays, maxOverdue);
+ }
+
+ public LocalDate today() { return LocalDate.now(zone); }
+
+ @Scheduled(cron = "${app.reminders.cron:0 0 9 * * *}", zone = "${app.reminders.zone:Asia/Kolkata}")
+ public void scheduledRun() {
+  if (!enabled) return;
+  RunSummary s = run(today());
+  log.info("Rent reminders: {} agreements, {} open invoices checked, {} emails queued, {} failures",
+    s.agreements(), s.invoicesChecked(), s.emailsQueued(), s.failures());
+ }
+
+ /** One pass for the given day. Not @Transactional on purpose: each step commits on its own. */
+ public RunSummary run(LocalDate today) {
+  int agreementCount = 0, checked = 0, queued = 0, failures = 0;
+  LocalDate through = today.plusDays(settings.leadDays());
+  // Invoices are otherwise created only when someone opens the Rent page, so make sure the ones
+  // falling due soon exist before deciding what to send.
+  for (Agreement a : agreements.findByStatus(Agreement.Status.ACTIVE)) {
+   if (!a.rentRemindersEnabled) continue;
+   agreementCount++;
+   try { tx.executeWithoutResult(s -> billing.generateInvoices(a, through)); }
+   catch (RuntimeException e) { failures++; log.warn("Rent reminders: invoice generation failed for agreement {}: {}", a.id, e.toString()); }
+  }
+  for (RentInvoice inv : invoices.findOpenForReminders(through)) {
+   checked++;
+   Optional<RentReminderPlan.Step> step = RentReminderPlan.stepFor(inv.dueDate, today, settings);
+   if (step.isEmpty()) continue;
+   try {
+    Integer n = tx.execute(s -> {
+     int sent = 0;
+     for (RentReminderPlan.Email e : RentReminderPlan.emailsFor(planInvoice(inv), step.get())) if (queue(e)) sent++;
+     if (sent > 0) jdbc.update("UPDATE rent_invoices SET last_reminder_at = now() WHERE id = ?", inv.id);
+     return sent;
+    });
+    queued += n == null ? 0 : n;
+   } catch (RuntimeException e) {
+    failures++;
+    log.warn("Rent reminders: could not queue reminder for invoice {}: {}", inv.id, e.toString());
+   }
+  }
+  return new RunSummary(agreementCount, checked, queued, failures);
+ }
+
+ /** The owner's "Send reminder" button. Works even when automatic reminders are off. */
+ @Transactional public BillingService.InvoiceView remindNow(Long invoiceId, AppUser actor) {
+  RentInvoice inv = invoices.findById(invoiceId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found"));
+  if (!inv.owner.id.equals(actor.id)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner can send a rent reminder");
+  if (inv.status == RentInvoice.Status.VOID || balance(inv).signum() <= 0)
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This invoice has nothing left to pay");
+  if (!queue(RentReminderPlan.manualEmail(planInvoice(inv), today())))
+   throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "A reminder for this invoice was already sent today");
+  inv.lastReminderAt = java.time.Instant.now();
+  invoices.save(inv);
+  return billing.invoiceView(inv);
+ }
+
+ /** Turns automatic reminders on or off for one tenancy. Owner only. */
+ @Transactional public boolean setEnabled(Long agreementId, AppUser actor, boolean on) {
+  Agreement a = agreements.findById(agreementId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Agreement not found"));
+  if (!a.owner.id.equals(actor.id)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner can change rent reminders");
+  a.rentRemindersEnabled = on;
+  agreements.save(a);
+  return on;
+ }
+
+ private boolean queue(RentReminderPlan.Email e) {
+  if (e.to() == null || e.to().isBlank()) return false;
+  return jdbc.update(INSERT, e.kind(), cut(e.to(), 200), cut(e.subject(), 200), e.body(), cut(e.dedupeKey(), 120)) == 1;
+ }
+
+ private static RentReminderPlan.Invoice planInvoice(RentInvoice inv) {
+  return new RentReminderPlan.Invoice(inv.id, inv.invoiceNumber, inv.agreement.property.title, inv.tenant.name, inv.tenant.email,
+    inv.owner.name, inv.owner.email, inv.dueDate, balance(inv));
+ }
+ private static BigDecimal balance(RentInvoice inv) { return inv.amount.subtract(inv.amountPaid); }
+ private static String cut(String s, int max) { return s.length() <= max ? s : s.substring(0, max); }
+}

@@ -17,6 +17,7 @@ import java.math.BigDecimal; import java.time.Instant; import java.time.LocalDat
  @Column(name="commission_amount") public BigDecimal commissionAmount=BigDecimal.ZERO;
  @Enumerated(EnumType.STRING) @Column(name="commission_status") public CommissionStatus commissionStatus=CommissionStatus.PENDING;
  @Column(name="auto_debit_enabled") public boolean autoDebitEnabled;
+ @Column(name="rent_reminders_enabled") public boolean rentRemindersEnabled=true;
  @Column(columnDefinition="text") public String notes;
  @Column(name="owner_terms_snapshot",length=2000) public String ownerTermsSnapshot;
  @Column(name="tenant_requests",length=2000) public String tenantRequests;

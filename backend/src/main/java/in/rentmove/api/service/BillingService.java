@@ -28,7 +28,7 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
  public record InvoiceView(Long id,String invoiceNumber,Long agreementId,Long propertyId,String propertyTitle,String tenantName,
                            String tenantEmail,String ownerName,LocalDate periodStart,LocalDate periodEnd,LocalDate dueDate,
                            BigDecimal amount,BigDecimal amountPaid,BigDecimal balance,String status,boolean overdue,
-                           Instant paidAt,Instant createdAt){}
+                           Instant paidAt,Instant createdAt,Instant lastReminderAt,boolean remindersEnabled){}
  public record BillView(Long id,Long agreementId,Long propertyId,String propertyTitle,String billType,String provider,
                         String billNumber,LocalDate periodStart,LocalDate periodEnd,LocalDate dueDate,BigDecimal amount,
                         String status,boolean overdue,String tenantName,String tenantEmail,String ownerName,String note,
@@ -228,13 +228,13 @@ import java.util.ArrayList; import java.util.List; import java.util.UUID;
   agreement.commissionStatus=Agreement.CommissionStatus.PAID;agreements.save(agreement);
  }
 
- private InvoiceView invoiceView(RentInvoice inv){
+ public InvoiceView invoiceView(RentInvoice inv){
   BigDecimal balance=money(inv.amount.subtract(inv.amountPaid));
   boolean overdue=balance.signum()>0&&inv.dueDate.isBefore(LocalDate.now());
   String state=inv.status==RentInvoice.Status.VOID?"VOID":balance.signum()<=0?"PAID":overdue?"OVERDUE":inv.amountPaid.signum()>0?"PARTIALLY_PAID":"ISSUED";
   return new InvoiceView(inv.id,inv.invoiceNumber,inv.agreement.id,inv.agreement.property.id,inv.agreement.property.title,
     inv.tenant.name,inv.tenant.email,inv.owner.name,inv.periodStart,inv.periodEnd,inv.dueDate,inv.amount,inv.amountPaid,
-    balance,state,overdue,inv.paidAt,inv.createdAt);
+    balance,state,overdue,inv.paidAt,inv.createdAt,inv.lastReminderAt,inv.agreement.rentRemindersEnabled);
  }
 
  private BillView billView(UtilityBill bill){

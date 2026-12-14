@@ -14,6 +14,7 @@ import java.math.BigDecimal; import java.time.Instant; import java.time.LocalDat
  @Column(name="amount_paid") public BigDecimal amountPaid=BigDecimal.ZERO;
  @Enumerated(EnumType.STRING) public Status status=Status.ISSUED;
  @Column(name="paid_at") public Instant paidAt;
+ @Column(name="last_reminder_at") public Instant lastReminderAt;
  @Column(name="created_at",insertable=false,updatable=false) public Instant createdAt;
  public enum Status { ISSUED,PARTIALLY_PAID,PAID,OVERDUE,VOID }
 }

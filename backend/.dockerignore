@@ -1,0 +1,6 @@
+target
+.env
+application-local-secrets.yml
+private-agreements
+uploads
+.idea

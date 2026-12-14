@@ -1,0 +1,103 @@
+# Deploying RentMove (staging / demo on AWS)
+
+This guide gets a **staging or demo** deployment online: one EC2 host running Docker Compose, with the option
+of RDS and S3. It is **not** a production go-live. Real-money payments, legal review of agreements, stamping and
+the other gates in [PRODUCTION-GROUNDWORK.md](PRODUCTION-GROUNDWORK.md) still apply. Keep Razorpay on **test** keys
+and tell visitors it is a demo.
+
+> The Dockerfiles, `docker-compose.prod.yml` and `frontend/nginx.conf` were written without being built in the
+> authoring environment (no Docker there). CI builds all three images on every push; run
+> `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build` once locally to see them work.
+
+## What runs
+
+| Container | What it is | Published? |
+|---|---|---|
+| `web` | nginx serving the Angular build; routes `/api` to `backend` and `/insights` to `insights`; rate-limits `/insights/events` | port 80 |
+| `backend` | Spring Boot API | no |
+| `insights` | FastAPI analytics and draft-agreement service | no |
+| `notifier` | worker that emails queued notifications | no |
+| `db` | PostgreSQL 16 (PostGIS image, same as local dev) | no |
+
+## 1. One host with Docker Compose
+
+1. Launch an EC2 instance (Ubuntu 24.04, 2 vCPU / 2-4 GB RAM is enough for a demo). Attach a security group that allows
+   **80/443 from anywhere** and **22 from your IP only**. Never open 5432.
+2. Install Docker and the Compose plugin, then clone your repo.
+3. `cp .env.prod.example .env.prod` and fill it in. Generate secrets with `openssl rand -base64 48`.
+   `JWT_SECRET` is shared by `backend` and `insights`. Keep `.env.prod` out of git (it is in `.gitignore`).
+4. `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`
+5. Create the first admin (there is no sign-up path for admins): register normally, then
+   `docker compose -f docker-compose.prod.yml exec db psql -U rentmove -d rentmove -c "UPDATE app_users SET role='ADMIN' WHERE email='you@example.com'"`
+   and log in again. A **Moderation** link appears in the nav.
+
+## 2. HTTPS
+
+Do not serve a login page over plain HTTP. Two simple options:
+* **ALB + ACM certificate** in front of the instance (target group = port 80), redirect 80 to 443 on the ALB; or
+* **Caddy** on the host, proxying 443 to the `web` container, which obtains certificates automatically.
+
+Set `CORS_ORIGIN` to the final `https://` origin. Razorpay webhooks (if you enable live mode later) need that public HTTPS URL.
+
+## 3. Managed pieces (recommended once the demo works)
+
+* **RDS PostgreSQL 16** instead of the `db` container: put it in private subnets, allow 5432 only from the instance's
+  security group, set `DB_URL`/`DATABASE_URL` to the RDS endpoint, and remove the `db` service. The app does not use
+  PostGIS. Flyway's V7 migration runs `CREATE EXTENSION btree_gist`, so the migration user must be allowed to (the RDS master user is).
+  Turn on automated backups.
+* **S3 for executed agreements:** create a private bucket (block all public access, default encryption), set
+  `APP_AGREEMENT_BUCKET`/`APP_AGREEMENT_REGION`, and give the instance an **IAM role** with only
+  `s3:PutObject` and `s3:GetObject` on that bucket. Do not put access keys in `.env.prod`.
+  (Property photos still use the `uploads` volume; moving them to S3 is future work.)
+* **Email:** set `NOTIFY_MODE=smtp` with Amazon SES SMTP credentials (`SMTP_HOST=email-smtp.<region>.amazonaws.com`, port 587)
+  and a verified sender in `MAIL_FROM`. New SES accounts start in a sandbox that only sends to verified addresses.
+  With `NOTIFY_MODE=console` messages are written to the notifier's log and nothing is sent.
+* **Secrets:** move values from `.env.prod` into SSM Parameter Store or Secrets Manager once more than one person deploys.
+
+## 4. Operating it
+
+* Logs: `docker compose -f docker-compose.prod.yml logs -f backend insights notifier`
+* Update: `git pull && docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build` (Flyway applies new migrations on start).
+* Backup and restore test: see section 6 (`scripts/ops/backup-db.sh`, `scripts/ops/restore-test.sh`).
+* Notification backlog: `SELECT kind, recipient_email, attempts, last_error FROM notification_outbox WHERE sent_at IS NULL;` (rows stop retrying after 5 attempts).
+* Anonymous analytics events are rate-limited by nginx (10 requests/second per IP, burst 20). Change it in `frontend/nginx.conf`.
+
+## 5. Photos and personal documents
+
+* Listing photos are **public by design**. The upload endpoint checks the file's real type (magic bytes) and then fully decodes JPEG, PNG and GIF
+  (with a 10,000 px / 40 MP cap), so a renamed HTML or SVG file, a signature followed by junk, or a truncated file is refused.
+  WebP is checked structurally (RIFF size and chunk header) because the JDK cannot decode it. nginx serves `/api/uploads/files/` with
+  `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and a rate limit, so an uploaded file can never run as script.
+* The platform stores **no identity documents**. Do not add KYC or ID uploads until a privacy, security and legal review is done
+  (India's DPDP Act applies). Executed agreements go to the private S3 bucket or private volume, never to `uploads`.
+
+## 6. Operations
+
+All scripts live in `scripts/ops/`.
+
+| Need | How |
+|---|---|
+| Backup | `scripts/ops/backup-db.sh ./backups` (keeps 14; `S3_BUCKET=name` also copies to S3). Cron daily: `15 2 * * * cd /opt/rentmove && scripts/ops/backup-db.sh` |
+| Restore test | `scripts/ops/restore-test.sh backups/<file>.dump` restores into a throwaway database, compares row counts, then drops it. Run it monthly and after any schema change, and record the date. A backup you have not restored is not yet a backup. |
+| Alerting | `scripts/ops/healthcheck.sh` checks the site, API, insights service, disk and stuck notifications. Cron every 5 minutes with `ALERT_WEBHOOK` set to a Slack-style webhook. Add an external uptime monitor too (UptimeRobot, Better Stack or CloudWatch Synthetics) because a dead host cannot alert about itself. |
+| Load test | `python3 scripts/ops/loadtest.py https://staging.example.com --users 50 --seconds 60` from another machine. Read-only requests. Fails on over 1% errors or p95 over 1.5 s. Record the result for the instance size you chose. |
+
+**AWS WAF** (if you use an ALB, which section 2 recommends): create a Web ACL, attach it to the ALB, and add the managed rule groups
+`AWSManagedRulesCommonRuleSet`, `AWSManagedRulesKnownBadInputsRuleSet` and `AWSManagedRulesSQLiRuleSet`, plus a rate-based rule
+(for example 2000 requests per 5 minutes per IP). Start in **Count** mode for a few days, check the sampled requests for false
+positives (large photo uploads can trip body-size rules), then switch to Block. nginx rate limits are a second layer, not a WAF.
+
+**CloudWatch alarms** worth creating: ALB `HTTPCode_Target_5XX_Count`, ALB `UnHealthyHostCount`, EC2 `StatusCheckFailed`,
+CPU above 80% for 10 minutes, and disk (needs the CloudWatch agent). Send them to an SNS topic that emails you.
+
+## 7. What is still not covered
+
+* None of the above has been run against a real AWS deployment from this repository. The scripts were tested locally
+  (backup, restore, load-test logic and the SQL against Postgres); nginx, Docker, WAF rules, alarms and the load result on your
+  instance size are for you to run and confirm.
+* No autoscaling or multi-host redundancy. No Content-Security-Policy on the app pages (Razorpay Checkout loads third-party script).
+* Public demo data and mock payments are visible to anyone with the URL. Do not take real money or collect real personal documents.
+
+## 8. Digio eSign (optional)
+
+See "Live Aadhaar eSign with Digio" in the README. Put `DIGIO_*` values in the server environment (never in git), make `/api/webhooks/digio` reachable over HTTPS from the internet, and keep the 128-bit-plus webhook secret private. Migration V21 adds `agreement_digio_requests` and `digio_webhook_events`.

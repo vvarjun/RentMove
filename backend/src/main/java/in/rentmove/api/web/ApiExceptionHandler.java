@@ -28,6 +28,14 @@ import java.time.Instant;
   return body(HttpStatus.BAD_REQUEST,detail,request);
  }
 
+ /** Database errors: a hidden listing becomes a clear 409; anything else is logged and returned as a generic 500. */
+ @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+ public ResponseEntity<ApiError> database(org.springframework.dao.DataAccessException ex,HttpServletRequest request){
+  if(FlaggedListingError.matches(ex))return body(HttpStatus.CONFLICT,FlaggedListingError.MESSAGE,request);
+  org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class).error("Database error on {}",request.getRequestURI(),ex);
+  return body(HttpStatus.INTERNAL_SERVER_ERROR,"The request could not be completed",request);
+ }
+
  @ExceptionHandler(HttpMessageNotReadableException.class)
  public ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException ex,HttpServletRequest request){
   return body(HttpStatus.BAD_REQUEST,"Malformed request body",request);

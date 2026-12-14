@@ -29,8 +29,26 @@ app:
     consent-version: ${ESIGN_CONSENT_VERSION:ESIGN-CONSENT-2026-11}
     otp-ttl-minutes: ${ESIGN_OTP_TTL_MINUTES:10}
     max-otp-attempts: ${ESIGN_MAX_OTP_ATTEMPTS:5}
-    sandbox-stamp-duty: ${ESIGN_SANDBOX_STAMP_DUTY:200}
+    sandbox-stamp-duty: ${ESIGN_SANDBOX_STAMP_DUTY:500}
     stamp-state: ${ESIGN_STAMP_STATE:Kerala}
+    digio:
+      enabled: ${DIGIO_ENABLED:false}
+      sandbox: ${DIGIO_SANDBOX:true}
+      base-url: ${DIGIO_BASE_URL:https://ext.digio.in:444}
+      client-id: ${DIGIO_CLIENT_ID:}
+      client-secret: ${DIGIO_CLIENT_SECRET:}
+      webhook-secret: ${DIGIO_WEBHOOK_SECRET:}
+      expire-in-days: ${DIGIO_EXPIRE_IN_DAYS:7}
+      path-create: ${DIGIO_PATH_CREATE:/v2/client/document/uploadpdf}
+      path-details: ${DIGIO_PATH_DETAILS:/v2/client/document/{id}}
+      path-download: ${DIGIO_PATH_DOWNLOAD:/v2/client/document/download?document_id={id}}
+  reminders:
+    enabled: ${RENT_REMINDERS_ENABLED:true}
+    cron: ${RENT_REMINDERS_CRON:0 0 9 * * *}
+    zone: ${RENT_REMINDERS_ZONE:Asia/Kolkata}
+    lead-days: ${RENT_REMINDERS_LEAD_DAYS:3}
+    overdue-every-days: ${RENT_REMINDERS_OVERDUE_EVERY_DAYS:7}
+    max-overdue: ${RENT_REMINDERS_MAX_OVERDUE:3}
   billing:
     commission-free-percent: ${COMMISSION_FREE_PERCENT:5}
     commission-premium-percent: ${COMMISSION_PREMIUM_PERCENT:2}

@@ -9,5 +9,8 @@ public interface RentInvoiceRepository extends JpaRepository<RentInvoice,Long> {
  List<RentInvoice> findByTenantIdOrderByDueDateDesc(Long tenantId);
  List<RentInvoice> findByAgreementIdOrderByPeriodStartAsc(Long agreementId);
  Optional<RentInvoice> findFirstByAgreementIdOrderByPeriodStartDesc(Long agreementId);
+ /** Unpaid, non-void invoices on active tenancies with automatic reminders on, due on or before {@code through}. */
+ @org.springframework.data.jpa.repository.Query("select i from RentInvoice i where i.status <> in.rentmove.api.model.RentInvoice.Status.VOID and i.amountPaid < i.amount and i.dueDate <= :through and i.agreement.status = in.rentmove.api.model.Agreement.Status.ACTIVE and i.agreement.rentRemindersEnabled = true order by i.id")
+ List<RentInvoice> findOpenForReminders(@org.springframework.data.repository.query.Param("through") java.time.LocalDate through);
  boolean existsByAgreementIdAndPeriodStart(Long agreementId,java.time.LocalDate periodStart);
 }
