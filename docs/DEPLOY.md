@@ -30,7 +30,7 @@ For a demo that anyone with the link can try, such as for recruiters, run the st
 - **Memory caps.** Each service has a limit, so the stack fits a 2 GB server (AWS Lightsail $12 plan, Hetzner CX22 and similar).
 - **Nightly reset.** `deploy/demo/reset-demo.sh` runs every night at 03:00 India time. It drops the database, deletes uploaded files and restarts the API, which re-seeds a fresh demo.
 
-Setup, on a fresh Ubuntu 24.04 server with ports 22, 80 and 443 open:
+Setup, on a fresh Ubuntu 24.04 or Amazon Linux 2023 server (2 GB RAM, e.g. EC2 `t3.small`) with ports 22, 80 and 443 open:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vvarjun/RentMove/main/deploy/demo/setup-server.sh -o setup.sh
@@ -40,7 +40,7 @@ bash setup.sh
 
 The script:
 
-1. installs Docker from Ubuntu's packages;
+1. installs Docker from the distribution's packages (on Amazon Linux, the Compose plugin comes from Docker's GitHub release, checksum verified);
 2. adds 2 GB of swap for the image builds;
 3. clones the repository to `/opt/rentmove` and writes `.env.prod` with fresh secrets;
 4. builds and starts everything, and schedules the reset.

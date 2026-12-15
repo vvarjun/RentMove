@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# One-time setup of the public demo on a fresh Ubuntu 24.04 server (2 GB RAM is enough), run as a sudo-capable user:
+# One-time setup of the public demo on a fresh Ubuntu 24.04 or Amazon Linux 2023 server (2 GB RAM is enough), run as a
+# sudo-capable user (ubuntu or ec2-user):
 #
 #   curl -fsSL https://raw.githubusercontent.com/vvarjun/RentMove/main/deploy/demo/setup-server.sh -o setup.sh
 #   less setup.sh && bash setup.sh
 #
-# It installs Docker from Ubuntu's packages, adds swap for the image builds, clones the repository to /opt/rentmove,
+# It installs Docker from the distribution's packages, adds swap for the image builds, clones the repository to /opt/rentmove,
 # writes .env.prod with fresh secrets, starts everything behind Caddy (HTTPS on <ip>.sslip.io unless DEMO_HOST is set)
 # and schedules the nightly reset. Re-running it updates the code and rebuilds; existing secrets are kept.
 set -euo pipefail
@@ -18,8 +19,18 @@ if ! swapon --show | grep -q /swapfile; then
 fi
 
 if ! command -v docker >/dev/null; then
-  sudo apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-v2 git cron
+  if command -v apt-get >/dev/null; then
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-v2 git cron
+  else
+    # Amazon Linux 2023 packages Docker but not the Compose plugin: take it from Docker's GitHub release, checksum verified.
+    sudo dnf install -y -q docker git cronie
+    sudo systemctl enable --now docker crond
+    arch=$(uname -m); base=https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$arch
+    tmp=$(mktemp -d); curl -fsSL "$base" -o "$tmp/docker-compose"; curl -fsSL "$base.sha256" -o "$tmp/sum"
+    (cd "$tmp" && sha256sum -c --quiet <(awk '{print $1"  docker-compose"}' sum))
+    sudo install -D -m 755 "$tmp/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose; rm -rf "$tmp"
+  fi
   sudo usermod -aG docker "$USER"
 fi
 
