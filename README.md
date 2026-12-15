@@ -1,18 +1,46 @@
 # RentMove — Rental operations for Kerala
 
-Kerala-first rental platform for **short stays and long-term home listings**. Short stays are bookable end to end; long-term homes are advertised for enquiries. The long-term agreement backend is retained for a later release and gated off in the `prod` profile.
+[![CI](https://github.com/vvarjun/RentMove/actions/workflows/ci.yml/badge.svg)](https://github.com/vvarjun/RentMove/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-The app is a working MVP, not a production-ready commercial platform. Most internal payment flows are simulated ledger entries. Razorpay checkout now has a provider-backed core for rent invoices and short stays (live keys only in the `prod` profile, test keys in lower environments); it has been exercised against a local provider stub, not a live merchant account. Refunds, signed webhooks, reconciliation and manual owner settlement are implemented, but a real-money pilot still needs provider approval, operational review and the release gates below. A sandbox Aadhaar-style eSign and e-stamp flow demonstrates the signing product, but it is **not legally binding** and must not be used with real parties.
+A rental platform for Kerala: owners list homes, short stays and plots; tenants find them by place or distance; and once they agree, RentMove drafts the 11-month agreement to print on ₹500 stamp paper. It then runs the tenancy: rent, late fees, deposits, repairs, statements and tax.
+
+**Stack:** Spring Boot 3 (Java 21) · Angular 19 · FastAPI (Python 3.12) · PostgreSQL 16 + PostGIS · Flyway · Docker · GitHub Actions
+
+## Highlights
+
+- **Distance search with PostGIS.** "Within 10 km of Kakkanad" or "near me", closest first. Listings without an owner's pin are placed at their locality by a database trigger.
+- **Stamp-paper agreements.** An 11-month lease laid out to print on Kerala ₹500 stamp paper, with the stamp duty worked out under the Kerala Stamp Act (Schedule 33, 2024).
+- **Tenancy automation.** One daily job creates rent invoices, applies late fees, sends renewal offers and chases overdue deposit refunds and repairs. Every email goes through an outbox with a dedupe key, so a re-run never sends twice.
+- **Sessions done properly.**
+  - 15-minute access tokens, with refresh tokens in HttpOnly cookies that rotate on every use.
+  - Replaying a used refresh token ends the whole session.
+  - Per-account sign-in limits, and an append-only audit log enforced by a database trigger.
+- **Money and tax rules as plain code.** Late fees, prorated rent, deposit settlement, GST on commercial rent, TDS under section 194-IB and PAN/GSTIN checksums are pure classes with direct unit tests.
+- **Operable.**
+  - Reports as CSV and PDF, with CSV cells protected against spreadsheet formula injection.
+  - Prometheus metrics, health probes, and photo uploads re-encoded to strip GPS data.
+  - CI runs 113 backend tests, the insights tests and a production frontend build.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Explore listings](docs/screenshots/explore.jpg) **Explore**: search Kerala homes and short stays by city, type and dates. | ![Owner dashboard](docs/screenshots/owner-dashboard.png) **Owner dashboard**: rent roll, collections, overdue rent, bills and deposits held. |
-| ![Agreements](docs/screenshots/agreements.png) **Agreements**: 11-month terms with the Kerala stamp duty worked out as you type. | ![Deposits and inspections](docs/screenshots/deposits.png) **Deposits**: deposit ledger plus move-in and move-out condition reports. |
-| ![Repairs](docs/screenshots/repairs.png) **Repairs**: requests with priorities, vendor, visit date and an update thread. | |
+| ![Explore listings](docs/screenshots/explore.jpg) **Explore**: search by place and distance, closest first, with verified-owner badges. | ![Owner dashboard](docs/screenshots/owner-dashboard.png) **Owner dashboard**: rent roll, collections, overdue rent, bills and deposits held. |
+| ![Reports](docs/screenshots/reports.png) **Reports**: occupancy by month, a rent forecast, statements as CSV or PDF, and GST/TDS guidance. | ![Notifications](docs/screenshots/notifications.jpg) **Notifications**: late fees, repair reminders and deposit updates from the daily jobs. |
+| ![Agreements](docs/screenshots/agreements.png) **Agreements**: 11-month terms with late fees, notice period and the Kerala stamp duty worked out as you type. | ![Deposits and inspections](docs/screenshots/deposits.png) **Deposits**: deposit ledger plus move-in and move-out condition reports. |
+| ![Repairs](docs/screenshots/repairs.png) **Repairs**: requests with priorities, response targets, saved vendors and an update thread. | ![Audit log](docs/screenshots/admin.png) **Admin audit log**: sign-ins, lockouts and every admin change, append-only. |
 
-Screenshots use the seeded demo data (`DEMO_DATA=true`).
+Screenshots use the seeded demo data (`DEMO_DATA=true`). Try it locally in a few minutes: see [Run](#run).
+
+## Project status
+
+This is a working MVP and a portfolio project, not a commercial service:
+
+- **Payments.** Most internal payment flows are simulated ledger entries. Razorpay checkout for rent and short stays is built on the provider's API, with signed webhooks, refunds and reconciliation, but it has only been run against a local stub, never a live merchant account.
+- **eSign and e-stamp.** The online signing flow is a sandbox and **not legally binding**.
+- **Long-term agreements in production.** Agreement writes are switched off in the `prod` profile until the template has had legal review.
+
+What a real launch would need is listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Architecture
 
@@ -24,7 +52,7 @@ flowchart LR
   end
   subgraph api["backend: Spring Boot 3, Java 21"]
     rest["REST API /api/**"]
-    jobs["Scheduled jobs: rent invoices and reminders"]
+    jobs["Daily jobs: invoices, late fees, reminders, alerts"]
   end
   subgraph py["insights: FastAPI, Python 3.12"]
     analytics["Analytics and agreement PDFs /insights/**"]
@@ -49,7 +77,7 @@ flowchart LR
 
 - **One database, two services.** The Spring API owns writes and schema (Flyway). The FastAPI service reads the same database read-only and verifies the API's JWTs, so analytics and PDFs never need their own login.
 - **Outbox for every message.** Features never send email or texts directly: they insert a row with a dedupe key into `notification_outbox` in the same transaction, and the notifier worker delivers it. A failed send cannot roll back a payment, and a retried job cannot send the same reminder twice.
-- **Pure rule classes.** Money and state rules (`DepositRules`, `StampDuty`, `MaintenanceRules`, `RentReminderPlan`) have no database or Spring dependencies and are unit-tested directly; services wrap them with persistence and permissions.
+- **Pure rule classes.** Money and state rules (`DepositRules`, `StampDuty`, `TenancyRules`, `TaxRules`, `AccountingRules`, `ReportRules`, `MaintenanceRules`, `RentReminderPlan`) have no database or Spring dependencies and are unit-tested directly; services wrap them with persistence and permissions.
 - **CI** (`.github/workflows/ci.yml`) runs the backend tests, the production frontend build, and the insights tests against a PostGIS service.
 
 ## What is implemented

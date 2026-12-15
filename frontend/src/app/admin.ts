@@ -16,6 +16,21 @@ const ACTIONS: Record<string, string> = {
   'admin.owners.verify.remove': 'Removed owner badge', 'admin.jobs.daily': 'Ran daily jobs',
 };
 
+/** Java writes IPv6 in full ("0:0:0:0:0:0:0:1"); show the usual short form ("::1"). */
+export function compactIp(ip: string | null): string {
+  if (!ip || !ip.includes(':') || ip.includes('::')) return ip || '';
+  const groups = ip.split(':').map(g => g.replace(/^0+(?=.)/, ''));
+  let best = -1, bestLen = 1;
+  for (let i = 0; i < groups.length;) {
+    if (groups[i] !== '0') { i++; continue; }
+    let j = i; while (j < groups.length && groups[j] === '0') j++;
+    if (j - i > bestLen) { best = i; bestLen = j - i; }
+    i = j;
+  }
+  if (best < 0) return groups.join(':');
+  return groups.slice(0, best).join(':') + '::' + groups.slice(best + bestLen).join(':');
+}
+
 interface OwnerRow { id: number; name: string; email: string; listings: number; verifiedAt: string | null; verifiedBy: string | null; note: string | null; }
 
 interface ModItem {
@@ -92,10 +107,10 @@ interface ModItem {
   <tbody>
    <tr *ngFor="let e of audit" [class.audit-problem]="problem(e.action)">
     <td class="nowrap">{{e.at | date:'d MMM, HH:mm:ss'}}</td>
-    <td><strong>{{label(e.action)}}</strong><div class="muted" *ngIf="e.targetType">{{e.targetType}}{{e.targetId ? ' #' + e.targetId : ''}}</div></td>
+    <td><strong>{{label(e.action)}}</strong><div class="muted" *ngIf="e.targetType">{{e.targetType}}{{e.targetId ? (isId(e.targetId) ? ' #' : ': ') + e.targetId : ''}}</div></td>
     <td>{{e.actorEmail || '—'}}</td>
     <td class="audit-detail">{{e.detail || ''}}</td>
-    <td class="nowrap muted">{{e.ip || ''}}</td>
+    <td class="nowrap muted">{{shortIp(e.ip)}}</td>
    </tr>
   </tbody>
  </table></div>
@@ -121,6 +136,8 @@ export class AdminComponent {
       error: () => { this.auditLoaded = true; } });
   }
   label(action: string) { return ACTIONS[action] || action; }
+  shortIp(ip: string | null) { return compactIp(ip); }
+  isId(target: string) { return /^\d+$/.test(target); }
   problem(action: string) { return action === 'auth.login_failed' || action === 'auth.refresh_reuse' || action === 'auth.rate_limited'; }
 
   loadOwners() {
