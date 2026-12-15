@@ -63,7 +63,8 @@ public class ReportService {
   }, owner.id, owner.id);
   List<PropertyOccupancy> rows = new ArrayList<>();
   int[] occ = new int[span.size()], counted = new int[span.size()];
-  jdbc.query("select id, title, city, (created_at at time zone 'Asia/Kolkata')::date from properties where owner_id = ? order by id", rs -> {
+  // Rentals only: occupancy means nothing for a listing that is for sale.
+  jdbc.query("select id, title, city, (created_at at time zone 'Asia/Kolkata')::date from properties where owner_id = ? and category = 'RENT' order by id", rs -> {
    long id = rs.getLong(1);
    List<Span> mine = spans.getOrDefault(id, List.of());
    // Months before the home was listed (or first let, if that was earlier) are left blank, not shown as empty.

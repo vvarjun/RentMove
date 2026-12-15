@@ -42,7 +42,8 @@ const api='/api';
 @Component({selector:'app-root',standalone:true,imports:[RouterLink,RouterLinkActive,RouterOutlet,CommonModule,FormsModule],template:`
 <header class="site-header"><div class="header-inner"><a class="logo" [routerLink]="role?'/dashboard':'/'" aria-label="RentMove home"><span class="logo-mark" aria-hidden="true">R</span><span>RentMove</span></a>
 <nav aria-label="Main navigation"><ng-container *ngIf="role; else guestNav">
-<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='OWNER'||role==='USER'" routerLink="/reports" routerLinkActive="nav-active">Reports</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Moderation</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a><div class="bell" *ngIf="role">
+<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='OWNER'||role==='USER'" routerLink="/reports" routerLinkActive="nav-active">Reports</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Moderation</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a>
+</ng-container><ng-template #guestNav><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Find a home</a><a href="/#how-it-works">How it works</a><a href="/#owners">For owners</a><a routerLink="/login">Log in</a><a class="nav-signin" routerLink="/login">List your property</a></ng-template></nav><div class="header-actions" *ngIf="role"><div class="bell" *ngIf="role">
   <button type="button" class="bell-trigger" (click)="toggleBell()" [attr.aria-expanded]="bellOpen" [attr.aria-label]="unread ? unread+' unread notifications' : 'Notifications'">
    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
    <span class="bell-count" *ngIf="unread">{{unread>9?'9+':unread}}</span>
@@ -55,7 +56,7 @@ const api='/api';
    </button>
   </div>
  </div><div class="account-menu" *ngIf="role">
-  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen;bellOpen=false" [attr.aria-expanded]="menuOpen" aria-haspopup="true">
+  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen;bellOpen=false" [attr.aria-expanded]="menuOpen" aria-haspopup="true" [attr.aria-label]="'Account menu for '+displayName">
    <span class="account-avatar">{{initials}}</span><span class="account-name">{{displayName}}</span><span class="account-caret" aria-hidden="true">⌄</span>
   </button>
   <div class="account-dropdown" *ngIf="menuOpen" role="menu">
@@ -68,7 +69,7 @@ const api='/api';
    <button type="button" role="menuitem" class="menu-logout" (click)="logout()"><span aria-hidden="true">↪</span> Log out</button>
   </div>
  </div>
-</ng-container><ng-template #guestNav><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Find a home</a><a href="/#how-it-works">How it works</a><a href="/#owners">For owners</a><a routerLink="/login">Log in</a><a class="nav-signin" routerLink="/login">List your property</a></ng-template></nav></div></header>
+</div></div></header>
 <router-outlet></router-outlet><footer><div class="footer-inner"><strong>RentMove</strong><span>Rentals, short stays and 11-month agreements in Kerala.</span></div></footer>
 <div class="session-guard" *ngIf="showIdleWarning" role="alertdialog" aria-modal="true" aria-labelledby="session-title">
  <div class="session-guard-card"><h2 id="session-title">Still there?</h2>
