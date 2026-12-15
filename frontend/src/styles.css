@@ -631,3 +631,15 @@ table.data td input{max-width:220px;margin-right:6px}
 .audit-table .nowrap{white-space:nowrap}
 .audit-table .audit-detail{max-width:360px;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
 .audit-table tr.audit-problem td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+
+/* Demo sign-in on the login page (only while demo data is on) */
+.demo-accounts{margin:4px 0 18px;padding:14px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--subtle)}
+.demo-accounts h2{margin:0 0 2px;font-size:15px}
+.demo-accounts>p{margin:0 0 10px;font-size:13px}
+.demo-account{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:10px;align-items:baseline;justify-content:stretch;justify-items:start;white-space:normal;width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--ink);text-align:left;font-weight:400;min-height:0}
+.demo-account:hover{border-color:var(--accent)}
+.demo-account strong{color:var(--accent);font-size:14px}
+.demo-account span{font-size:14px}
+.demo-account small{grid-column:2;color:var(--muted);font-size:12px}
+.demo-accounts .demo-password{margin:10px 0 0;font-size:12px}
+.demo-accounts code{font-size:12px;padding:1px 4px;border-radius:4px;background:var(--surface);border:1px solid var(--line)}

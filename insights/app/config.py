@@ -22,5 +22,6 @@ class Settings:
         env = os.environ.get("INSIGHTS_ENV", "dev").lower()
         flag = os.environ.get("AGREEMENT_GENERATION_ENABLED")
         # Off by default in prod until the template has had legal review, like the Spring agreement writes.
-        enabled = (flag.lower() == "true") if flag is not None else env != "prod"
+        # An empty value (docker-compose passes one when the variable is unset) means "not set".
+        enabled = (flag.strip().lower() == "true") if flag and flag.strip() else env != "prod"
         return Settings(database_url=url, jwt_secret=secret, cors_origins=origins, agreements_enabled=enabled)

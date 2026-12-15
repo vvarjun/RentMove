@@ -27,6 +27,13 @@ def test_explicit_flag_wins(monkeypatch, env_name, flag, expected):
     assert Settings.from_env().agreements_enabled is expected
 
 
+@pytest.mark.parametrize("env_name,expected", [("dev", True), ("prod", False)])
+def test_empty_flag_counts_as_unset(monkeypatch, env_name, expected):
+    """docker-compose passes AGREEMENT_GENERATION_ENABLED="" when the variable is not set."""
+    env(monkeypatch, INSIGHTS_ENV=env_name, AGREEMENT_GENERATION_ENABLED="")
+    assert Settings.from_env().agreements_enabled is expected
+
+
 def test_missing_jwt_secret_is_an_error(monkeypatch):
     monkeypatch.delenv("JWT_SECRET", raising=False)
     with pytest.raises(RuntimeError):

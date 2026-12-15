@@ -4,6 +4,8 @@
 
 A rental platform for Kerala: owners list homes, short stays and plots; tenants find them by place or distance; and once they agree, RentMove drafts the 11-month agreement to print on ₹500 stamp paper. It then runs the tenancy: rent, late fees, deposits, repairs, statements and tax.
 
+**Live demo:** **[rentmove.13-127-242-184.sslip.io](https://rentmove.13-127-242-184.sslip.io/login)**. Sign in with one click as the owner, tenant or admin. It resets to fresh sample data every night, so click anything.
+
 **Stack:** Spring Boot 3 (Java 21) · Angular 19 · FastAPI (Python 3.12) · PostgreSQL 16 + PostGIS · Flyway · Docker · GitHub Actions
 
 ## Highlights

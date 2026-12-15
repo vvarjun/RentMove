@@ -19,6 +19,36 @@ and tell visitors it is a demo.
 | `notifier` | worker that emails queued notifications | no |
 | `db` | PostgreSQL 16 (PostGIS image, same as local dev) | no |
 
+## Public demo (one small server, demo data, nightly reset)
+
+For a demo that anyone with the link can try, such as for recruiters, run the stack with the overlay in `deploy/demo/`:
+
+- **Demo data.** The API seeds the sample owner, tenant and admin accounts, and the login page offers one-click sign-in as each.
+- **HTTPS.** Caddy terminates HTTPS for `DEMO_HOST` and renews the Let's Encrypt certificate itself. Without a domain, the setup script uses `rentmove.<ip-with-dashes>.sslip.io`, which resolves to the server's IP.
+- **Visitor addresses.** nginx takes the visitor's address from Caddy, so per-IP rate limits and the audit log see each visitor separately.
+- **No real messages.** Emails and texts are only logged, never sent.
+- **Memory caps.** Each service has a limit, so the stack fits a 2 GB server (AWS Lightsail $12 plan, Hetzner CX22 and similar).
+- **Nightly reset.** `deploy/demo/reset-demo.sh` runs every night at 03:00 India time. It drops the database, deletes uploaded files and restarts the API, which re-seeds a fresh demo.
+
+Setup, on a fresh Ubuntu 24.04 or Amazon Linux 2023 server (2 GB RAM, e.g. EC2 `t3.small`) with ports 22, 80 and 443 open:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vvarjun/RentMove/main/deploy/demo/setup-server.sh -o setup.sh
+less setup.sh    # read it first
+bash setup.sh
+```
+
+The script:
+
+1. installs Docker from the distribution's packages (on Amazon Linux, the Compose plugin comes from Docker's GitHub release, checksum verified);
+2. adds 2 GB of swap for the image builds;
+3. clones the repository to `/opt/rentmove` and writes `.env.prod` with fresh secrets;
+4. builds and starts everything, and schedules the reset.
+
+Run it again to deploy a newer `main`; it keeps the existing secrets.
+
+The demo uses the default profile, not `prod`: long-term agreements and the sandbox eSign stay enabled so they can be shown. The `prod` profile refuses to start with demo data.
+
 ## 1. One host with Docker Compose
 
 1. Launch an EC2 instance (Ubuntu 24.04, 2 vCPU / 2-4 GB RAM is enough for a demo). Attach a security group that allows

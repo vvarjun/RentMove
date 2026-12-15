@@ -249,7 +249,11 @@ export class DetailComponent {
  // Retained for the later long-term release; long-term listings currently use enquiries only.
  requestStay(){if(!this.p||!this.acceptTerms||this.requesting)return;if(this.term==='LONG_TERM'&&!this.endDate){this.requestError='Choose an end date. Long-term stays are fixed terms of up to 11 months.';return;}if(this.term==='LONG_TERM'&&this.endDate&&this.maxEndDate&&this.endDate>this.maxEndDate){this.requestError='The latest selectable end date is '+this.maxEndDate+'. Choose an earlier date.';return;}this.requesting=true;this.requestError='';this.http.post(`${api}/agreements/requests`,{propertyId:this.p.id,startDate:this.startDate,endDate:this.endDate||null,termType:this.term,tenantRequests:this.tenantRequests,acceptOwnerTerms:this.acceptTerms,expectedRent:this.p.price,expectedDeposit:this.p.securityDeposit,expectedConditions:this.p.rentalConditions||''}).subscribe({next:()=>{this.requesting=false;this.requested=true},error:e=>{this.requesting=false;this.requestError=e.error?.detail||'Could not submit the request. Check your dates and try again.'}})}
 }
-@Component({standalone:true,imports:[CommonModule,FormsModule],template:`<main class="auth-page"><div class="auth-shell"><div class="auth-card"><h1>{{register?'Create an account':'Log in'}}</h1><p>{{register?'Owners list properties; tenants search and sign agreements.':'Use the email you registered with.'}}</p><p class="notice" *ngIf="idleNotice">{{idleNotice}}</p><form (ngSubmit)="submit()"><label *ngIf="register">Full name<input name="name" [(ngModel)]="name" placeholder="Your name" required></label><label>Email address<input name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" required></label><label>Password<input name="password" type="password" [(ngModel)]="password" placeholder="Password (8+ characters)" required></label><label *ngIf="register">I am<select name="role" [(ngModel)]="role"><option value="USER">Looking for a property</option><option value="OWNER">Property owner / agent</option></select></label><button>{{register?'Create account':'Log in'}}</button></form>
+@Component({standalone:true,imports:[CommonModule,FormsModule],template:`<main class="auth-page"><div class="auth-shell"><div class="auth-card"><h1>{{register?'Create an account':'Log in'}}</h1><p>{{register?'Owners list properties; tenants search and sign agreements.':'Use the email you registered with.'}}</p><p class="notice" *ngIf="idleNotice">{{idleNotice}}</p>
+<section class="demo-accounts" *ngIf="demo?.enabled && !register" aria-labelledby="demo-title"><h2 id="demo-title">Try the live demo</h2><p class="muted">Sign in as one of the sample accounts. The demo resets every night, so feel free to click anything.</p>
+<button type="button" class="demo-account" *ngFor="let a of demo!.accounts" (click)="tryDemo(a)" [disabled]="demoBusy"><strong>{{a.role}}</strong><span>{{a.name}}</span><small>{{a.shows}}</small></button>
+<p class="muted demo-password">Or sign in below with any of these emails and the password <code>{{demo!.password}}</code>.</p></section>
+<form (ngSubmit)="submit()"><label *ngIf="register">Full name<input name="name" [(ngModel)]="name" placeholder="Your name" required></label><label>Email address<input name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" required></label><label>Password<input name="password" type="password" [(ngModel)]="password" placeholder="Password (8+ characters)" required></label><label *ngIf="register">I am<select name="role" [(ngModel)]="role"><option value="USER">Looking for a property</option><option value="OWNER">Property owner / agent</option></select></label><button>{{register?'Create account':'Log in'}}</button></form>
 <div class="auth-divider" *ngIf="googleEnabled||googleDemo"><span>or</span></div>
 <div id="google-signin-button" *ngIf="googleEnabled"></div>
 <div class="google-demo" *ngIf="googleDemo && !googleEnabled">
@@ -263,8 +267,16 @@ export class DetailComponent {
 export class AuthComponent {
  http=inject(HttpClient);route=inject(ActivatedRoute);zone=inject(NgZone);register=false;name='';email='';password='';role='USER';error='';
  googleEnabled=false;googleDemo=false;googleDemoRole='USER';clientId='';
+ demo:{enabled:boolean;password:string;accounts:{email:string;name:string;role:string;shows:string}[]}|null=null;demoBusy=false;
+ tryDemo(a:{email:string;role:string}){
+  this.demoBusy=true;this.error='';this.email=a.email;this.password=this.demo!.password;
+  this.http.post<{token:string;role:string;name:string;email:string}>(`${api}/auth/login`,{email:a.email,password:this.demo!.password}).subscribe({
+   next:x=>{saveSession(x.token,x.role,x.name,x.email);window.location.assign(x.role==='ADMIN'?'/admin':'/dashboard');},
+   error:e=>{this.demoBusy=false;this.error=e.error?.detail||'Could not sign in to the demo. Try again in a minute.';}});
+ }
  idleNotice=({idle:'Your session ended after a period of inactivity. Log in again to continue.',expired:'Your session has ended. Log in again to continue.',everywhere:'You have been signed out on all devices.'} as Record<string,string>)[new URLSearchParams(location.search).get('reason')||'']||'';
  constructor(){
+  this.http.get<any>(`${api}/auth/demo`).subscribe({next:d=>this.demo=d,error:()=>{}});
   this.http.get<{clientId:string;enabled:boolean;demoEnabled:boolean}>(`${api}/auth/google/config`).subscribe({next:c=>{
    this.googleEnabled=c.enabled;this.googleDemo=c.demoEnabled;this.clientId=c.clientId;
    if(this.googleEnabled)this.renderGoogleButton();
