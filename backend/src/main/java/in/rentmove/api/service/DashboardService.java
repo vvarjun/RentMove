@@ -66,7 +66,9 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
   BigDecimal deposit=depositHeld("owner_id",owner.id);
   BigDecimal commission=ags.stream().filter(a->a.status==Agreement.Status.ACTIVE&&a.commissionStatus==Agreement.CommissionStatus.PENDING).map(a->a.commissionAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
   Set<Long> occupied=new HashSet<>();active.forEach(a->occupied.add(a.property.id));
-  Totals totals=new Totals(props.size(),occupied.size(),active.size(),money(rentRoll),money(collected),money(rentOutstanding),
+  // "2/5 occupied" counts homes for rent only; sale listings have nothing to occupy.
+  int rentals=(int)props.stream().filter(p->p.category==Property.Category.RENT||occupied.contains(p.id)).count();
+  Totals totals=new Totals(rentals,occupied.size(),active.size(),money(rentRoll),money(collected),money(rentOutstanding),
     money(rentOverdue),money(billsCollected),money(billsOutstanding),money(deposit),money(commission));
 
   boolean premium=pricing.isPremium(owner.id);
@@ -120,8 +122,15 @@ import java.util.HashSet; import java.util.List; import java.util.Set;
     .filter(d->!d.isBefore(today)).min(LocalDate::compareTo).orElse(null);
   return new PropertyOutlook(p.id,p.title,p.city,p.status.name(),active!=null,displayed==null?null:displayed.tenant.name,
     displayed==null?null:displayed.tenant.email,active==null?BigDecimal.ZERO.setScale(2):active.rentAmount,money(collected),
-    money(rentOutstanding),money(billsOutstanding),next,active!=null?"OCCUPIED":upcoming!=null?"SCHEDULED":"VACANT",
+    money(rentOutstanding),money(billsOutstanding),next,occupancyStatus(p.category,active!=null,upcoming!=null),
     upcoming==null?null:upcoming.startDate,upcoming==null?null:upcoming.rentAmount);
+ }
+
+ /** A listing for sale is never "vacant": it has no tenancy to fill (unless one is still running on it). */
+ static String occupancyStatus(Property.Category category,boolean active,boolean upcoming){
+  if(active)return "OCCUPIED";
+  if(upcoming)return "SCHEDULED";
+  return category==Property.Category.SALE?"FOR_SALE":"VACANT";
  }
 
  private boolean openInvoice(RentInvoice i){return i.status!=RentInvoice.Status.VOID&&i.status!=RentInvoice.Status.PAID&&balance(i).signum()>0;}

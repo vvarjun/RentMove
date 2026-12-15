@@ -332,12 +332,15 @@ interface PendingPayout {bookingId:number;propertyId:number;propertyTitle:string
    <div style="overflow:auto"><table class="data"><thead><tr><th>Property</th><th>Occupancy</th><th>Current rent</th><th>Collected this month</th><th>Rent outstanding</th><th>Bills due</th><th>Next due</th></tr></thead>
    <tbody><tr *ngFor="let row of o.outlook">
     <td><strong>{{row.title}}</strong><br><small>{{row.city}}{{row.listingStatus==='ACTIVE'?'':' · listing '+(row.listingStatus|lowercase)}}</small></td>
-    <td><span class="chip" [ngClass]="row.occupancyStatus==='OCCUPIED'?'ACTIVE':row.occupancyStatus==='SCHEDULED'?'PENDING':'DRAFT'">{{row.occupancyStatus==='OCCUPIED'?'Occupied':row.occupancyStatus==='SCHEDULED'?'Scheduled':'Vacant'}}</span><br><small *ngIf="row.tenantName">{{row.tenantName}}</small><br *ngIf="row.upcomingStartDate && !row.occupied"><small *ngIf="row.upcomingStartDate && !row.occupied">Starts {{row.upcomingStartDate}}</small></td>
+    <td><span class="chip" [ngClass]="row.occupancyStatus==='OCCUPIED'?'ACTIVE':row.occupancyStatus==='SCHEDULED'?'PENDING':row.occupancyStatus==='FOR_SALE'?'':'DRAFT'">{{row.occupancyStatus==='OCCUPIED'?'Occupied':row.occupancyStatus==='SCHEDULED'?'Scheduled':row.occupancyStatus==='FOR_SALE'?'For sale':'Vacant'}}</span><br><small *ngIf="row.tenantName">{{row.tenantName}}</small><br *ngIf="row.upcomingStartDate && !row.occupied"><small *ngIf="row.upcomingStartDate && !row.occupied">Starts {{row.upcomingStartDate}}</small></td>
+    <ng-container *ngIf="row.occupancyStatus!=='FOR_SALE'; else saleCells">
     <td>₹{{row.monthlyRent|number:'1.0-0'}}<br><small *ngIf="row.upcomingStartDate && !row.occupied">₹{{row.upcomingRent|number:'1.0-0'}}/mo from {{row.upcomingStartDate}}</small></td>
     <td>₹{{row.collectedThisMonth|number:'1.0-0'}}</td>
     <td [ngClass]="row.rentOutstanding>0?'warn':''">₹{{row.rentOutstanding|number:'1.0-0'}}</td>
     <td [ngClass]="row.billsOutstanding>0?'warn':''">₹{{row.billsOutstanding|number:'1.0-0'}}</td>
     <td><small>{{row.nextDueDate || '—'}}</small></td>
+    </ng-container>
+    <ng-template #saleCells><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td></ng-template>
    </tr></tbody></table></div>
    <p class="muted" *ngIf="!o.outlook.length">Add a property and activate an agreement to see its outlook.</p>
   </div>
