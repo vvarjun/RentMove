@@ -59,5 +59,6 @@ fi
 sudo docker compose -f docker-compose.prod.yml -f deploy/demo/docker-compose.demo.yml --env-file .env.prod up -d --build
 
 # 03:00 India time every night: back to fresh demo data.
-( crontab -l 2>/dev/null | grep -v reset-demo.sh; echo "30 21 * * * sudo $DIR/deploy/demo/reset-demo.sh >> $DIR/reset.log 2>&1" ) | crontab -
+# (`|| true`: on a fresh server there is no crontab yet, and grep finds nothing to keep.)
+{ crontab -l 2>/dev/null | grep -v reset-demo.sh || true; echo "30 21 * * * sudo $DIR/deploy/demo/reset-demo.sh >> $DIR/reset.log 2>&1"; } | crontab -
 echo "Demo starting at https://$(grep ^DEMO_HOST= .env.prod | cut -d= -f2) (the API needs about a minute)."
