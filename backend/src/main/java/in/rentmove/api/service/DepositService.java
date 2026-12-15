@@ -51,7 +51,7 @@ public class DepositService {
   this.inspections = inspections; this.jdbc = jdbc; this.outbox = outbox;
  }
 
- static LocalDate today() { return LocalDate.now(DepositRules.INDIA); }
+ public static LocalDate today() { return LocalDate.now(DepositRules.INDIA); }
 
  // ------------------------------------------------------------------ reads
  /** Deposits on the user's active or ended tenancies that have a deposit (or already have an account). */
@@ -258,6 +258,35 @@ public class DepositService {
       + "VALUES ('DEPOSIT',?,?,?,?,?,?,'SUCCESS',?,?,?,?) ON CONFLICT (idempotency_key) DO NOTHING",
     a.id, payer.id, payee.id, amount, method.name(), ref, Timestamp.from(on.atStartOfDay(DepositRules.INDIA).toInstant()),
     recordedBy.id, note, key);
+ }
+
+ /**
+  * Daily job: while a refund is past its due date, remind the owner once a week and copy the tenant.
+  * @return the number of emails queued
+  */
+ @Transactional public int remindOverdueRefunds(LocalDate today) {
+  int queued = 0;
+  for (DepositAccount d : accounts.findByStatusNot(DepositAccount.Status.SETTLED)) {
+   if (d.receivedAmount.signum() <= 0) continue;
+   Agreement a = d.agreement;
+   LocalDate due = DepositRules.refundDueBy(DepositRules.tenancyEnd(a.status.name(), a.endDate, a.terminatedAt, today));
+   var week = DepositRules.overdueReminderWeek(due, today);
+   if (week.isEmpty()) continue;
+   var s = settlement(d);
+   String amount = "Rs " + DepositRules.money(d.status == DepositAccount.Status.ACCEPTED && d.proposedRefund != null ? d.proposedRefund : s.refund()).toPlainString();
+   long late = java.time.temporal.ChronoUnit.DAYS.between(due, today);
+   String key = "DEP:" + a.id + ":OVERDUE:" + week.getAsInt();
+   if (outbox.email("DEPOSIT_REFUND_OVERDUE", a.owner.email, "Deposit refund overdue: " + title(d),
+     hello(a.owner.name) + "The security deposit refund for \"" + title(d) + "\" was due on " + due + " and is now " + late
+       + " day" + (late == 1 ? "" : "s") + " late. The amount to refund is " + amount + ".\n\n"
+       + (d.status == DepositAccount.Status.HELD || d.status == DepositAccount.Status.DISPUTED
+          ? "Propose the settlement on the Deposits page in RentMove, listing any deductions with the move-out inspection as evidence."
+          : "Record the refund on the Deposits page in RentMove once you have paid it."), key + ":OWNER")) queued++;
+   if (outbox.email("DEPOSIT_REFUND_OVERDUE", a.tenant.email, "Your deposit refund is overdue: " + title(d),
+     hello(a.tenant.name) + "Your security deposit refund for \"" + title(d) + "\" was due on " + due
+       + ". We have reminded " + a.owner.name + ". You can follow the settlement on the Deposits page in RentMove.", key + ":TENANT")) queued++;
+  }
+  return queued;
  }
 
  private LocalDate end(DepositAccount d) {

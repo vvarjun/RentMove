@@ -109,7 +109,8 @@ class PostgresRepository:
         with self._conn() as c:
             return c.execute(
                 """SELECT a.id, a.status, a.term_type, a.rent_amount, a.deposit_amount, a.billing_day,
-                          a.start_date, a.end_date, a.tenant_requests,
+                          a.start_date, COALESCE(a.original_end_date, a.end_date) AS end_date, a.tenant_requests,
+                          a.late_fee_type, a.late_fee_value, a.late_fee_grace_days, a.notice_days,
                           COALESCE(NULLIF(a.owner_terms_snapshot, ''), p.rental_conditions) AS owner_conditions,
                           p.title, p.property_type, p.locality, p.city, p.state, p.area_sqft,
                           uo.name AS owner_name, uo.email AS owner_email,

@@ -56,8 +56,11 @@ public class InspectionService {
  private final AgreementRepository agreements;
  private final InspectionRepository inspections;
  private final OutboxService outbox;
+ private final PrivatePhotos privatePhotos;
 
- public InspectionService(AgreementRepository agreements, InspectionRepository inspections, OutboxService outbox) {
+ public InspectionService(AgreementRepository agreements, InspectionRepository inspections, OutboxService outbox,
+                          PrivatePhotos privatePhotos) {
+  this.privatePhotos = privatePhotos;
   this.agreements = agreements; this.inspections = inspections; this.outbox = outbox;
  }
 
@@ -101,6 +104,7 @@ public class InspectionService {
    List<String> photos = in.photos() == null ? List.of() : in.photos();
    if (photos.size() > MAX_PHOTOS) throw bad("At most " + MAX_PHOTOS + " photos per row");
    for (String p : photos) if (!validPhoto(p)) throw bad("Photos must be uploaded through RentMove");
+   photos = photos.stream().map(PrivatePhotos::canonical).toList();
    InspectionItem it = new InspectionItem();
    it.inspection = i; it.sortOrder = n++; it.area = in.area().trim(); it.item = in.item().trim(); it.condition = in.condition();
    it.notes = trim(in.notes()); it.photos = photos.isEmpty() ? null : String.join("\n", photos);
@@ -142,8 +146,44 @@ public class InspectionService {
 
  @Transactional public void delete(Long id, AppUser user) { inspections.delete(editable(id, user)); }
 
+ /** The report as a PDF, for either party to keep with the agreement. */
+ @Transactional public byte[] pdf(Long id, AppUser user) {
+  Inspection i = find(id);
+  Agreement a = party(i.agreement.id, user);
+  SimplePdf pdf = new SimplePdf("RentMove " + label(i.kind) + " inspection #" + i.id + " - agreement #" + a.id);
+  pdf.title(capital(label(i.kind)) + " inspection" + (i.status == Inspection.Status.DRAFT ? " (draft)" : ""));
+  pdf.fields("Property", a.property.title + ", " + a.property.city,
+    "Owner", a.owner.name, "Tenant", a.tenant.name,
+    "Inspection date", String.valueOf(i.inspectedOn),
+    "Prepared by", i.createdBy.name + (i.submittedAt == null ? "" : ", submitted " + DATE_TIME.format(i.submittedAt)),
+    "Status", switch (i.status) {
+     case DRAFT -> "Draft, not yet submitted";
+     case SUBMITTED -> "Submitted, waiting for the other party";
+     case ACKNOWLEDGED -> "Acknowledged by " + name(i.respondedBy) + " on " + DATE_TIME.format(i.respondedAt);
+     case DISPUTED -> "Disputed by " + name(i.respondedBy) + " on " + DATE_TIME.format(i.respondedAt);
+    });
+  if (i.meterReadings != null) pdf.heading("Meter readings").paragraph(i.meterReadings);
+  pdf.heading("Condition by item");
+  pdf.table(new String[]{"Area", "Item", "Condition", "Notes", "Photos"}, new float[]{80, 125, 60, 190, 40},
+    i.items.stream().map(it -> new String[]{it.area, it.item, conditionLabel(it.condition), it.notes == null ? "" : it.notes,
+      it.photos == null ? "" : String.valueOf(it.photos.split("\n").length)}).toList(), false, false, false, false, true);
+  if (i.generalNotes != null) pdf.heading("General notes").paragraph(i.generalNotes);
+  if (i.responseComment != null) pdf.heading("Response from " + name(i.respondedBy)).paragraph(i.responseComment);
+  pdf.gap(12).small("Photos are kept in RentMove and can be viewed on the Deposits page. This report records the condition "
+    + "both parties saw on the date above; it is evidence for the deposit settlement, not a legal valuation.");
+  return pdf.bytes();
+ }
+
+ private static final java.time.format.DateTimeFormatter DATE_TIME =
+   java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a").withZone(DepositRules.INDIA);
+ private static String name(AppUser u) { return u == null ? "the other party" : u.name; }
+ private static String conditionLabel(InspectionItem.Condition c) {
+  return switch (c) { case GOOD -> "Good"; case FAIR -> "Fair"; case DAMAGED -> "Damaged"; case MISSING -> "Missing"; case NOT_APPLICABLE -> "N/A"; };
+ }
+
  // ------------------------------------------------------------------ helpers
- public static boolean validPhoto(String url) { return url != null && PHOTO.matcher(url).matches(); }
+ /** A photo uploaded through RentMove, in its stored form or as a signed private link. */
+ public static boolean validPhoto(String url) { String c = PrivatePhotos.canonical(url); return c != null && PHOTO.matcher(c).matches(); }
 
  private Inspection find(Long id) {
   return inspections.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inspection not found"));
@@ -169,7 +209,7 @@ public class InspectionService {
     i.createdBy.name, mine, mine && i.status == Inspection.Status.DRAFT, !mine && i.status == Inspection.Status.SUBMITTED,
     i.meterReadings, i.generalNotes, i.submittedAt, i.responseComment, i.respondedBy == null ? null : i.respondedBy.name,
     i.respondedAt, i.items.stream().map(it -> new ItemView(it.id, it.area, it.item, it.condition.name(), it.notes,
-      it.photos == null ? List.of() : List.of(it.photos.split("\n")))).toList());
+      it.photos == null ? List.of() : privatePhotos.sign(List.of(it.photos.split("\n"))))).toList());
  }
 
  static String label(Inspection.Kind k) { return k == Inspection.Kind.MOVE_IN ? "move-in" : "move-out"; }

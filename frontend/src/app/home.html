@@ -5,7 +5,9 @@
       <p class="home-lead">Search listings from owners. When you agree on a long-term rental, RentMove drafts the 11-month agreement for ₹500 stamp paper and keeps track of rent, deposits and repairs.</p>
 
       <form class="home-search" (ngSubmit)="load()">
-        <label class="home-search-field"><span>City</span><input name="city" [(ngModel)]="city" placeholder="Kochi, Munnar…"></label>
+        <label class="home-search-field"><span>Where</span><input name="city" [(ngModel)]="city" (ngModelChange)="geo=null" [placeholder]="geo?'Near you':'Place or city'" list="kerala-places" autocomplete="off"></label>
+        <datalist id="kerala-places"><option *ngFor="let pl of places" [value]="pl"></option></datalist>
+        <label class="home-search-field home-search-narrow"><span>Within</span><select name="radius" [(ngModel)]="radius"><option [ngValue]="null">{{geo?'10 km':'Anywhere'}}</option><option [ngValue]="2">2 km</option><option [ngValue]="5">5 km</option><option [ngValue]="10">10 km</option><option [ngValue]="25">25 km</option><option [ngValue]="50">50 km</option></select></label>
         <label class="home-search-field"><span>Rent or buy</span><select name="category" [(ngModel)]="category"><option value="">Either</option><option value="RENT">Rent</option><option value="SALE">Buy</option></select></label>
         <label class="home-search-field"><span>Property type</span><select name="type" [(ngModel)]="type"><option value="">Any</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="ROOM">Room</option><option value="PLOT">Plot</option></select></label>
         <label class="home-search-field"><span>Stay</span><select name="stayType" [(ngModel)]="stayType" (ngModelChange)="changeStayType()"><option value="">Any length</option><option value="SHORT_TERM">Short term</option><option value="LONG_TERM">Long term</option></select></label>
@@ -14,6 +16,12 @@
         <button class="home-search-button" type="submit">Search</button>
       </form>
       <p *ngIf="dateError" class="error home-date-error" role="alert">{{dateError}}</p>
+      <div class="home-search-extras">
+        <button type="button" class="link" (click)="nearMe()">{{geo ? 'Showing homes near you · clear' : 'Homes near me'}}</button>
+        <button type="button" class="link" *ngIf="signedIn" (click)="saveSearch()">Save this search</button>
+        <span class="saved-chip" *ngFor="let s of saved"><button type="button" class="link" (click)="applySaved(s)" [title]="s.alerts?'Daily email alerts on':'Alerts off'">{{s.name}}</button><button type="button" class="saved-bell" (click)="toggleAlerts(s)" [attr.aria-label]="s.alerts?'Turn alerts off':'Turn alerts on'" [class.on]="s.alerts">{{s.alerts?'●':'○'}}</button><button type="button" class="saved-x" (click)="deleteSaved(s)" aria-label="Delete saved search">×</button></span>
+        <span class="home-search-note" *ngIf="searchNote">{{searchNote}}</span>
+      </div>
       <p id="search-date-help" class="home-search-note">{{stayType==='LONG_TERM'?'Long-term results show the earliest date each place can start.':'Dates are optional. Set both to see only places free for the whole stay.'}}</p>
     </div>
   </section>
@@ -27,10 +35,10 @@
       </div>
       <div class="home-grid" *ngIf="!loading">
         <a class="home-card" *ngFor="let p of items" [routerLink]="['/property',p.id]" [queryParams]="{startDate:appliedStartDate || null,endDate:appliedEndDate || null,stayType:appliedStayType || null}">
-          <div class="home-card-image" [style.backgroundImage]="p.imageUrl?'url('+p.imageUrl+')':''"><span class="home-card-badge">{{p.category==='RENT'?'For rent':'For sale'}}</span><span *ngIf="p.premiumOwner" class="home-premium-badge">Premium host</span><span *ngIf="!p.imageUrl" class="home-no-photo">No photo yet</span></div>
+          <div class="home-card-image" [style.backgroundImage]="p.imageUrl?'url('+thumb(p.imageUrl)+')':''"><span class="home-card-badge">{{p.category==='RENT'?'For rent':'For sale'}}</span><span *ngIf="p.premiumOwner" class="home-premium-badge">Premium host</span><span *ngIf="p.verifiedOwner" class="home-verified-badge" title="An admin has checked this owner's ID and ownership papers">✓ Verified owner</span><span *ngIf="!p.imageUrl" class="home-no-photo">No photo yet</span></div>
           <div class="home-card-content">
             <div class="home-card-heading"><div><h3>{{p.title}}</h3><p>{{p.locality ? p.locality+', ':''}}{{p.city}}</p></div><strong *ngIf="stayType!=='LONG_TERM' && p.nightlyRate && (p.stayType==='SHORT_TERM'||p.stayType==='BOTH'); else standardPrice">₹{{p.nightlyRate | number:'1.0-0'}}<small> night</small></strong><ng-template #standardPrice><strong>₹{{p.price | number:'1.0-0'}}<small>{{p.category==='RENT'?' month':''}}</small></strong></ng-template></div>
-            <div class="home-card-meta"><span>{{p.propertyType | titlecase}}</span><span *ngIf="p.areaSqft">{{p.areaSqft | number}} sq ft</span></div>
+            <div class="home-card-meta"><span>{{p.propertyType | titlecase}}</span><span *ngIf="p.areaSqft">{{p.areaSqft | number}} sq ft</span><span *ngIf="p.distanceKm!=null" class="home-distance">{{p.distanceKm | number:'1.0-1'}} km away</span></div>
             <p *ngIf="stayType==='LONG_TERM' && p.nextAvailableDate" class="home-booking-hint">Can start {{p.nextAvailableDate | date:'d MMM y'}}</p>
             <p *ngIf="stayType!=='LONG_TERM' && p.category==='RENT' && (p.stayType==='SHORT_TERM'||p.stayType==='BOTH')" class="home-booking-hint">{{p.nightlyRate ? 'Short stays available' : 'Nightly price not set'}}</p>
           </div>
@@ -47,7 +55,7 @@
       <div class="home-section-heading"><div><h2>Land and plots</h2><p>Advertised by owners for sale or lease.</p></div><button class="home-text-link" type="button" (click)="browsePlots()">Show all plots</button></div>
       <div class="plot-grid" *ngIf="!plotsLoading">
         <a class="plot-card" *ngFor="let p of plots" [routerLink]="['/property',p.id]">
-          <div class="plot-card-image" [style.backgroundImage]="p.imageUrl?'url('+p.imageUrl+')':''"><span class="plot-card-badge">{{p.category==='RENT'?'For lease':'For sale'}}</span><span *ngIf="!p.imageUrl" class="home-no-photo">No photo yet</span></div>
+          <div class="plot-card-image" [style.backgroundImage]="p.imageUrl?'url('+thumb(p.imageUrl)+')':''"><span class="plot-card-badge">{{p.category==='RENT'?'For lease':'For sale'}}</span><span *ngIf="!p.imageUrl" class="home-no-photo">No photo yet</span></div>
           <div class="plot-card-body"><h3>{{p.title}}</h3><p class="plot-card-location">{{p.locality ? p.locality+', ':''}}{{p.city}}</p><div class="plot-card-meta"><span>{{p.areaSqft ? (p.areaSqft | number)+' sq ft' : 'Area not given'}}</span><strong>₹{{p.price | number:'1.0-0'}}<small *ngIf="p.category==='RENT'"> month</small></strong></div></div>
         </a>
       </div>

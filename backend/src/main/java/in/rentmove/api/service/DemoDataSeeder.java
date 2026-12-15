@@ -33,6 +33,8 @@ public class DemoDataSeeder implements ApplicationRunner {
  public static final String OWNER_EMAIL="demo.owner@rentmove.local";
  public static final String TENANT_EMAIL="demo.tenant@rentmove.local";
  public static final String TENANT2_EMAIL="demo.tenant2@rentmove.local";
+ /** The shared accounts printed on the login page; anyone with the demo link signs in with them. */
+ public static boolean isDemoAccount(String email){return OWNER_EMAIL.equals(email)||TENANT_EMAIL.equals(email)||TENANT2_EMAIL.equals(email);}
  private static final String PASSWORD="password123";
 
  private final UserRepository users;
@@ -46,14 +48,15 @@ public class DemoDataSeeder implements ApplicationRunner {
  private final InspectionService inspections;
  private final MaintenanceService maintenance;
  private final JdbcTemplate jdbc;
+ private final TenancyService tenancies;
 
  public DemoDataSeeder(UserRepository users,PropertyRepository properties,EnquiryRepository enquiries,PasswordEncoder passwords,
                        AgreementService agreements,BillingService billing,SubscriptionService subscriptions,
                        DepositService deposits,InspectionService inspections,MaintenanceService maintenance,
-                       JdbcTemplate jdbc){
+                       JdbcTemplate jdbc,TenancyService tenancies){
   this.users=users;this.properties=properties;this.enquiries=enquiries;this.passwords=passwords;
   this.agreements=agreements;this.billing=billing;this.subscriptions=subscriptions;
-  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;this.jdbc=jdbc;
+  this.deposits=deposits;this.inspections=inspections;this.maintenance=maintenance;this.jdbc=jdbc;this.tenancies=tenancies;
  }
 
  @Override public void run(ApplicationArguments args){
@@ -107,7 +110,8 @@ public class DemoDataSeeder implements ApplicationRunner {
   AgreementService.View longTerm=agreements.create(owner,new AgreementService.CreateRequest(
     kochi.id,TENANT_EMAIL,new BigDecimal("22000"),new BigDecimal("44000"),5,
     today.minusMonths(2).withDayOfMonth(1),today.minusMonths(2).withDayOfMonth(1).plusMonths(11).minusDays(1),Agreement.TermType.LONG_TERM,
-    "11-month tenancy. Rent due on the 5th. Water and electricity billed separately."));
+    "11-month tenancy. Rent due on the 5th. Water and electricity billed separately.",
+    Agreement.LateFeeType.FLAT,new BigDecimal("500"),5,30));
   agreements.send(longTerm.id(),owner);
   agreements.activateDemo(longTerm.id(),tenant);
 
@@ -125,6 +129,8 @@ public class DemoDataSeeder implements ApplicationRunner {
    backdate("DEMO-RENT-001",oldest.dueDate().minusDays(1));
    backdate("DEMO-RENT-002",next.dueDate().plusDays(3));
   }
+  // The demo tenancy has a Rs 500 late fee after 5 days' grace; charge it on the overdue invoices.
+  tenancies.applyLateFees(today);
 
   BillingService.BillView electricity=billing.createBill(owner,new BillingService.NewBill(
     longTerm.id(),UtilityBill.BillType.ELECTRICITY,"KSEB","KSEB-DEMO-2401",
@@ -163,6 +169,23 @@ public class DemoDataSeeder implements ApplicationRunner {
   maintenance.change(leak.id(),owner,new MaintenanceService.Change(MaintenanceRequest.Status.IN_PROGRESS,
     "Thanks for flagging it. A waterproofing contractor will check the outer wall.",
     "Joseph Waterproofing","+91 98470 12345",today.plusDays(2),null,null));
+
+  // The demo owner has been checked by an admin, and the tenant keeps an eye out for homes near Kakkanad.
+  jdbc.update("update app_users set verified_at=now(),verification_note=? where id=?","Aadhaar and Marine Drive sale deed checked",owner.id);
+  jdbc.update("insert into saved_searches(user_id,name,criteria,alerts) values (?,?,?::jsonb,true)",tenant.id,
+    "Rentals within 15 km of Kakkanad","{\"category\":\"RENT\",\"near\":\"Kakkanad\",\"radiusKm\":15}");
+  // An individual landlord: PAN on file (tenants need it for TDS and HRA), not GST-registered.
+  jdbc.update("insert into tax_profiles(user_id,legal_name,pan) values (?,?,?)",owner.id,"Meera Nair","ABCPN1234F");
+  // The owner's saved tradespeople; the waterproofing contractor is already on the leak above.
+  jdbc.update("insert into vendors(owner_id,name,trade,phone,area,notes) values (?,?,?,?,?,?),(?,?,?,?,?,?)",
+    owner.id,"Joseph Waterproofing","LEAK_DAMP","+91 98470 12345","Kakkanad","Terrace and wall waterproofing; 1-year guarantee",
+    owner.id,"Suresh Electricals","ELECTRICAL","+91 94470 55120","Edappally","Rs 300 visit fee");
+  // A repair the owner has not answered for four days: past the 3-day target, so the owner is reminded.
+  MaintenanceService.View light=maintenance.create(tenant,new MaintenanceService.NewRequest(longTerm.id(),
+    "Bathroom light keeps flickering","The bathroom tube light flickers and switches off by itself. The switch feels warm.",
+    MaintenanceRequest.Category.ELECTRICAL,MaintenanceRequest.Priority.HIGH,java.util.List.of()));
+  jdbc.update("update maintenance_requests set created_at=now()-interval '4 days' where id=?",light.id());
+  maintenance.remindOverdue(java.time.Instant.now());
 
   // Short-term stay with a pro-rated first invoice and a settled commission.
   AgreementService.View shortTerm=agreements.create(owner,new AgreementService.CreateRequest(

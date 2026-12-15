@@ -1,3 +1,4 @@
+import { downloadFile } from './download';
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -119,7 +120,7 @@ const CONDITIONS = ['GOOD', 'FAIR', 'DAMAGED', 'MISSING', 'NOT_APPLICABLE'];
    </ng-container>
   </div>
   <div *ngFor="let i of inspectionsFor(d)" class="owner-terms">
-   <div class="section-head" style="margin-bottom:6px"><strong>{{kindText(i.kind) | titlecase}} inspection · {{i.inspectedOn}}</strong><span class="chip" [ngClass]="chipClass(i.status)">{{i.status}}</span></div>
+   <div class="section-head" style="margin-bottom:6px"><strong>{{kindText(i.kind) | titlecase}} inspection · {{i.inspectedOn}}</strong><button class="secondary" style="margin-left:auto;margin-right:8px;min-height:28px;padding:3px 10px;font-size:12px" (click)="pdf(i)">PDF</button><span class="chip" [ngClass]="chipClass(i.status)">{{i.status}}</span></div>
    <p class="muted" style="margin-top:0">Started by {{i.mine?'you':i.createdByName}}<span *ngIf="i.respondedByName"> · {{i.status==='DISPUTED'?'disputed':'acknowledged'}} by {{i.respondedByName}}</span></p>
    <p *ngIf="i.responseComment" class="notice" style="white-space:pre-wrap">{{i.responseComment}}</p>
 
@@ -288,11 +289,14 @@ export class DepositsComponent {
       error: this.fail('Could not send your response.')
     });
   }
+  pdf(i: Inspection) {
+    downloadFile(this.http, `${api}/inspections/${i.id}/pdf`, `inspection-${i.id}.pdf`, m => this.error = m);
+  }
   upload(it: Item, ev: Event) {
     const file = (ev.target as HTMLInputElement).files?.[0]; (ev.target as HTMLInputElement).value = '';
     if (!file) return;
     const form = new FormData(); form.append('file', file);
-    this.http.post<{ url: string }>(`${api}/uploads/images`, form).subscribe({
+    this.http.post<{ url: string }>(`${api}/uploads/images?private=true`, form).subscribe({
       next: r => { it.photos.push(r.url); this.notice = 'Photo added. Save the draft to keep it.'; this.error = ''; },
       error: this.fail('Could not upload the photo (JPG, PNG or WebP up to 8 MB).')
     });

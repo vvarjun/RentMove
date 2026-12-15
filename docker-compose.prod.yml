@@ -26,6 +26,11 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:?set CORS_ORIGIN}
+      PUBLIC_URL: ${PUBLIC_URL:-${CORS_ORIGIN}}
+      # nginx sits in front: take the client address from X-Forwarded-For for rate limits and the audit log.
+      FORWARD_HEADERS_STRATEGY: native
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}

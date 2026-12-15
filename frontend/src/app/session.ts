@@ -1,9 +1,10 @@
-/** Browser session persistence for the demo.
+/** Browser session state.
  *
- * Auth state lives in cookies (SameSite=Lax, Secure on HTTPS). A short idle timeout
- * signs the user out automatically so a shared demo link cannot be left open indefinitely.
- * For production, replace with server-issued HttpOnly cookies; JS-written cookies are
- * not a security boundary.
+ * The API returns a 15-minute access token, kept here so requests can send it as a bearer
+ * token, and sets a 30-day refresh token as an HttpOnly, SameSite=Strict cookie that this
+ * code cannot read. When the access token expires, refreshSession() asks the API for a new
+ * one. Signing out revokes the refresh token on the server. An idle timeout also signs the
+ * user out so a shared computer is not left signed in.
  */
 const TOKEN = 'rentmove_token';
 const ROLE = 'rentmove_role';
@@ -73,6 +74,29 @@ export function touch(): void {
 export function clearSession(): void {
   [TOKEN, ROLE, NAME, EMAIL, PROVIDER, LAST].forEach(removeCookie);
   [TOKEN, ROLE, 'rentmove_name', 'rentmove_email', 'rentmove_provider', LAST, 'rentmove_idle_minutes'].forEach(k => localStorage.removeItem(k));
+}
+
+/** Replaces the access token after a refresh. Not user activity, so the idle timer is left alone. */
+function updateSession(token: string, role: string, name: string): void {
+  writeCookie(TOKEN, token, COOKIE_SECONDS); writeCookie(ROLE, role, COOKIE_SECONDS); writeCookie(NAME, name, COOKIE_SECONDS);
+  localStorage.setItem(TOKEN, token); localStorage.setItem(ROLE, role); localStorage.setItem('rentmove_name', name);
+}
+
+let refreshing: Promise<string | null> | null = null;
+/** Gets a new access token using the refresh cookie. Concurrent callers share one request. */
+export function refreshSession(): Promise<string | null> {
+  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+    .then(r => r.ok ? r.json() : null)
+    .then((x: { token: string; role: string; name: string } | null) => { if (!x) return null; updateSession(x.token, x.role, x.name); return x.token; })
+    .catch(() => null)
+    .finally(() => setTimeout(() => refreshing = null, 0));
+  return refreshing;
+}
+
+/** Signs out: revokes the refresh token on the server, then forgets everything locally. */
+export function endSession(): void {
+  fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => {});
+  clearSession();
 }
 
 export function lastActive(): number { return Number(readCookie(LAST) || localStorage.getItem(LAST) || 0); }

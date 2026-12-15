@@ -27,6 +27,16 @@ import java.math.BigDecimal; import java.time.Instant; import java.time.LocalDat
  @Column(name="terminated_at") public Instant terminatedAt;
  @Column(name="signature_mode") public String signatureMode="MANUAL_UPLOAD";
  @Column(name="verification_code") public String verificationCode;
+ @Enumerated(EnumType.STRING) @Column(name="late_fee_type") public LateFeeType lateFeeType=LateFeeType.NONE;
+ @Column(name="late_fee_value") public BigDecimal lateFeeValue=BigDecimal.ZERO;
+ @Column(name="late_fee_grace_days") public int lateFeeGraceDays=5;
+ @Column(name="notice_days") public int noticeDays=30;
+ @Column(name="notice_given_at") public Instant noticeGivenAt;
+ @ManyToOne(fetch=FetchType.EAGER) @JoinColumn(name="notice_given_by") public AppUser noticeGivenBy;
+ @Column(name="notice_reason") public String noticeReason;
+ @Column(name="move_out_date") public LocalDate moveOutDate;
+ @Column(name="original_end_date") public LocalDate originalEndDate;
+ public enum LateFeeType { NONE,FLAT,PERCENT }
  public enum Status { DRAFT,PENDING_TENANT,PENDING_OWNER,ACTIVE,TERMINATED,CANCELLED }
  public enum TermType { SHORT_TERM,LONG_TERM }
  public enum CommissionStatus { PENDING,PAID,WAIVED }

@@ -20,6 +20,9 @@ import jakarta.persistence.*; import java.math.BigDecimal; import java.time.Inst
  @OneToMany(mappedBy="property",cascade=CascadeType.ALL,orphanRemoval=true,fetch=FetchType.EAGER)
  @OrderBy("sortOrder asc") public List<PropertyImage> images=new ArrayList<>();
  @Enumerated(EnumType.STRING) public Status status=Status.ACTIVE;
+ /** Set by the owner when pinned; otherwise filled from the locality or city by the database (see V30). */
+ public Double latitude; public Double longitude;
+ @Column(name="location_pinned") public boolean locationPinned;
  @Column(name="created_at",insertable=false,updatable=false) public Instant createdAt;
  public enum Category { RENT,SALE }
  public enum PropertyType { APARTMENT,HOUSE,ROOM,PLOT }

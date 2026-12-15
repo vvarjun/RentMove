@@ -68,6 +68,10 @@ class AgreementData:
     owner_conditions: str | None = None
     tenant_requests: str | None = None
     generated_on: dt.date | None = None
+    late_fee_type: str = "NONE"           # NONE, FLAT or PERCENT
+    late_fee_value: Decimal = Decimal("0")
+    late_fee_grace_days: int = 5
+    notice_days: int = DEFAULT_NOTICE_DAYS
 
 
 # ---------- helpers ----------
@@ -218,7 +222,8 @@ def _clauses(d: AgreementData) -> list[tuple[str, list[str]]]:
         ("Rent", [
             f"The Tenant shall pay monthly rent of <b>{rent}</b> ({inr_words(d.rent_amount)}), in advance, on or before "
             f"day {d.billing_day} of each month. Rent for a first or last part-month is pro-rated by days. "
-            f"Payments should be made through RentMove or by a traceable bank or UPI transfer, and a receipt kept."]),
+            f"Payments should be made through RentMove or by a traceable bank or UPI transfer, and a receipt kept."
+            + _late_fee_sentence(d)]),
         ("Security deposit", [
             f"The Tenant has paid or will pay an interest-free refundable security deposit of <b>{deposit}</b> "
             f"({inr_words(d.deposit_amount) if d.deposit_amount > 0 else 'Nil'}). "
@@ -241,8 +246,8 @@ def _clauses(d: AgreementData) -> list[tuple[str, list[str]]]:
             "<i>(Default)</i> The Owner may inspect the Premises at a reasonable time after giving the Tenant at least "
             "24 hours' notice, except in an emergency."]),
         ("Early termination and notice", [
-            f"<i>(Default)</i> Either party may end the tenancy before the end date by giving "
-            f"{DEFAULT_NOTICE_DAYS} days' written notice. If rent remains unpaid for more than "
+            f"Either party may end the tenancy before the end date by giving "
+            f"{d.notice_days} days' written notice. If rent remains unpaid for more than "
             f"{DEFAULT_NOTICE_DAYS} days after it is due, the Owner may end the tenancy by written notice. "
             f"On ending, the Tenant shall give vacant possession in the condition received, fair wear and tear excepted."]),
     ]
@@ -320,6 +325,17 @@ def make_canvas(label: str, initials: bool = False):
                 super().showPage()
             super().save()
     return NumberedCanvas
+
+
+def _late_fee_sentence(d: AgreementData) -> str:
+    """The agreed late fee, if any, as a sentence appended to the rent clause."""
+    if d.late_fee_type not in ("FLAT", "PERCENT") or d.late_fee_value <= 0:
+        return ""
+    fee = (f"<b>{inr(d.late_fee_value)}</b>" if d.late_fee_type == "FLAT"
+           else f"<b>{d.late_fee_value.normalize():f}% of that month's rent</b>")
+    days = d.late_fee_grace_days
+    return (f" If rent remains unpaid {days} day{'' if days == 1 else 's'} after it is due, a one-time late fee of {fee} "
+            f"is added to that month's rent. No further interest or penalty is charged.")
 
 
 def build_agreement_pdf(d: AgreementData, layout: str = "draft", paper: str = "A4",

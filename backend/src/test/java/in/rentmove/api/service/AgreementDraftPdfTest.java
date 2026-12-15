@@ -12,7 +12,7 @@ class AgreementDraftPdfTest {
   return new AgreementService.View(1L, 2L, "Home", "Kochi", owner, "owner@example.test", "Tenant", "tenant@example.test",
     "PENDING_OWNER", "LONG_TERM", new BigDecimal("10000.00"), new BigDecimal("5000.00"), 1,
     LocalDate.of(2027, 1, 1), LocalDate.of(2027, 12, 1), BigDecimal.ZERO, BigDecimal.ZERO, "PENDING",
-    false, null, null, "No pets", null, null, null, "Owner terms", null, null, null, null, "Kerala", null);
+    false, null, null, "No pets", null, null, null, "Owner terms", null, null, null, null, "Kerala", null, null);
  }
  @Test void pdfIsReviewOnlyAndContainsRecordedTerms() throws Exception {
   byte[] bytes = new AgreementDraftPdf().generate(agreement("Owner"));

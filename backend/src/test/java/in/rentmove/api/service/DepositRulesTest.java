@@ -45,4 +45,14 @@ class DepositRulesTest {
   assertEquals(LocalDate.of(2027, 4, 1), DepositRules.refundDueBy(LocalDate.of(2027, 3, 2)));
   assertNull(DepositRules.refundDueBy(null));
  }
+ @Test void overdueRefundRemindersGoOutWeeklyFromTheDayAfterTheDueDate() {
+  LocalDate due = LocalDate.of(2027, 1, 30);
+  assertTrue(DepositRules.overdueReminderWeek(due, due).isEmpty());
+  assertTrue(DepositRules.overdueReminderWeek(null, due).isEmpty());
+  assertEquals(0, DepositRules.overdueReminderWeek(due, due.plusDays(1)).getAsInt());
+  assertEquals(0, DepositRules.overdueReminderWeek(due, due.plusDays(7)).getAsInt());
+  assertEquals(1, DepositRules.overdueReminderWeek(due, due.plusDays(8)).getAsInt());
+  assertEquals(DepositRules.MAX_REMINDER_WEEKS - 1, DepositRules.overdueReminderWeek(due, due.plusDays(7L * DepositRules.MAX_REMINDER_WEEKS)).getAsInt());
+  assertTrue(DepositRules.overdueReminderWeek(due, due.plusDays(7L * DepositRules.MAX_REMINDER_WEEKS + 1)).isEmpty());
+ }
 }

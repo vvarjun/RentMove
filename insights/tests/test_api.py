@@ -48,7 +48,8 @@ class FakeRepo:
                     end_date=dt.date(2026, 11, 14), tenant_requests=None, owner_conditions="No pets.",
                     title="2BHK", property_type="APARTMENT", locality="Kakkanad", city="Kochi", state="Kerala",
                     area_sqft=Decimal("900"), owner_name="Asha Menon", owner_email="owner@example.com",
-                    tenant_name="Rahul Nair", tenant_email="tenant@example.com")
+                    tenant_name="Rahul Nair", tenant_email="tenant@example.com",
+                    late_fee_type="FLAT", late_fee_value=Decimal("500"), late_fee_grace_days=5, notice_days=30)
         if aid == 2: base["term_type"] = "SHORT_TERM"
         if aid == 3: base["status"] = "CANCELLED"
         return None if aid == 404 else base

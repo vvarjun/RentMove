@@ -1,42 +1,75 @@
 import { Component, inject, signal, NgZone, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
-import { firstValueFrom, timeout } from 'rxjs';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet, ActivatedRoute, Routes } from '@angular/router';
+import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { firstValueFrom, timeout, catchError, from, switchMap, throwError } from 'rxjs';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet, ActivatedRoute, Routes } from '@angular/router';
 import { RentalsComponent, InvoicesComponent, BillsComponent, PaymentsComponent, PremiumComponent, Agreement, Invoice, Bill } from './rental';
 import { VerifyComponent } from './verify';
 import { InsightsComponent, trackEvent } from './insights';
 import { AdminComponent } from './admin';
 import { DepositsComponent } from './deposits';
+import { ReportsComponent } from './reports';
+import { DocumentsComponent } from './documents';
 import { MaintenanceComponent } from './maintenance';
-import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, touch, startSessionWatch, idleLimitMs } from './session';
+import { getToken, getRole, getName, getEmail, getProvider, saveSession, clearSession, endSession, refreshSession, touch, startSessionWatch, idleLimitMs } from './session';
 declare const Razorpay:any;
-export interface Listing { id:number;title:string;description:string;city:string;locality:string;state:string;category:string;propertyType:string;price:number;areaSqft:number;imageUrl:string;images:string[];status:string;ownerName:string;stayType:string;availableFrom:string|null;availableUntil:string|null;securityDeposit:number|null;rentalConditions:string|null;nightlyRate:number|null;nextAvailableDate?:string|null;premiumOwner?:boolean; }
+/** A listing photo's 480px thumbnail when RentMove stores it; Unsplash photos are asked for at card size. */
+export function thumbUrl(url:string):string{
+ const m=/^\/api\/uploads\/files\/([a-f0-9]{32})\.(jpg|png|webp|gif)$/.exec(url||'');
+ if(m)return `/api/uploads/files/${m[1]}-w480.jpg`;
+ if(/^https:\/\/images\.unsplash\.com\//.test(url||''))return url.replace(/([?&])w=\d+/,'$1w=640').replace(/^([^?]*)$/,'$1?w=640&q=70&auto=format');
+ return url;
+}
+export interface Listing { id:number;title:string;description:string;city:string;locality:string;state:string;category:string;propertyType:string;price:number;areaSqft:number;imageUrl:string;images:string[];status:string;ownerName:string;stayType:string;availableFrom:string|null;availableUntil:string|null;securityDeposit:number|null;rentalConditions:string|null;nightlyRate:number|null;verifiedOwner?:boolean;distanceKm?:number|null;latitude?:number|null;longitude?:number|null;locationPinned?:boolean;nextAvailableDate?:string|null;premiumOwner?:boolean; }
 export const authInterceptor:HttpInterceptorFn=(req,next)=>{
  const path=req.url.split('?')[0];
  const publicRequest=path.startsWith('/api/auth/')||(req.method==='GET'&&(path==='/api/properties'||/^\/api\/properties\/\d+$/.test(path)||path.startsWith('/api/verify/')));
  const t=getToken();
- return next(t&&!publicRequest?req.clone({setHeaders:{Authorization:`Bearer ${t}`}}):req);
+ if(!t||publicRequest)return next(req);
+ const withToken=(token:string)=>req.clone({setHeaders:{Authorization:`Bearer ${token}`}});
+ // Access tokens last 15 minutes. On a 401, get a new one with the refresh cookie and retry once.
+ return next(withToken(t)).pipe(catchError((e:HttpErrorResponse)=>{
+  if(e.status!==401)return throwError(()=>e);
+  return from(refreshSession()).pipe(switchMap(fresh=>{
+   if(fresh)return next(withToken(fresh));
+   clearSession();location.assign('/login?reason=expired');
+   return throwError(()=>e);
+  }));
+ }));
 };
 const api='/api';
 @Component({selector:'app-root',standalone:true,imports:[RouterLink,RouterLinkActive,RouterOutlet,CommonModule,FormsModule],template:`
 <header class="site-header"><div class="header-inner"><a class="logo" [routerLink]="role?'/dashboard':'/'" aria-label="RentMove home"><span class="logo-mark" aria-hidden="true">R</span><span>RentMove</span></a>
 <nav aria-label="Main navigation"><ng-container *ngIf="role; else guestNav">
-<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Moderation</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a><div class="account-menu" *ngIf="role">
-  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen" [attr.aria-expanded]="menuOpen" aria-haspopup="true">
+<a routerLink="/dashboard" routerLinkActive="nav-active">Home</a><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Explore</a><a routerLink="/rentals" routerLinkActive="nav-active">Agreements</a><a routerLink="/invoices" routerLinkActive="nav-active">Rent & bills</a><a routerLink="/deposits" routerLinkActive="nav-active">Deposits</a><a routerLink="/maintenance" routerLinkActive="nav-active">Repairs</a><a routerLink="/messages" routerLinkActive="nav-active">Messages</a><a *ngIf="role==='OWNER'||role==='USER'" routerLink="/reports" routerLinkActive="nav-active">Reports</a><a *ngIf="role==='ADMIN'" routerLink="/admin" routerLinkActive="nav-active">Admin</a><a *ngIf="role==='OWNER'" routerLink="/insights" routerLinkActive="nav-active">Insights</a><a *ngIf="role==='OWNER'" routerLink="/premium" routerLinkActive="nav-active">Premium</a>
+</ng-container><ng-template #guestNav><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Find a home</a><a href="/#how-it-works">How it works</a><a href="/#owners">For owners</a><a routerLink="/login">Log in</a><a class="nav-signin" routerLink="/login">List your property</a></ng-template></nav><div class="header-actions" *ngIf="role"><div class="bell" *ngIf="role">
+  <button type="button" class="bell-trigger" (click)="toggleBell()" [attr.aria-expanded]="bellOpen" [attr.aria-label]="unread ? unread+' unread notifications' : 'Notifications'">
+   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
+   <span class="bell-count" *ngIf="unread">{{unread>9?'9+':unread}}</span>
+  </button>
+  <div class="bell-panel" *ngIf="bellOpen" role="dialog" aria-label="Notifications">
+   <div class="bell-head"><strong>Notifications</strong><button type="button" class="link" *ngIf="unread" (click)="readAll()">Mark all as read</button></div>
+   <p class="muted bell-empty" *ngIf="!bellItems.length">Nothing yet. Rent, repairs, deposits and agreement updates appear here.</p>
+   <button type="button" class="bell-item" *ngFor="let n of bellItems" [class.unread]="!n.read" (click)="openNotification(n)">
+    <strong>{{n.title}}</strong><span>{{n.body}}</span><small>{{n.createdAt|date:'d MMM, h:mm a'}}</small>
+   </button>
+  </div>
+ </div><div class="account-menu" *ngIf="role">
+  <button type="button" class="account-trigger" (click)="menuOpen=!menuOpen;bellOpen=false" [attr.aria-expanded]="menuOpen" aria-haspopup="true" [attr.aria-label]="'Account menu for '+displayName">
    <span class="account-avatar">{{initials}}</span><span class="account-name">{{displayName}}</span><span class="account-caret" aria-hidden="true">⌄</span>
   </button>
   <div class="account-dropdown" *ngIf="menuOpen" role="menu">
-   <div class="account-dropdown-head"><span class="account-avatar large">{{initials}}</span><div><strong>{{displayName}}</strong><small>{{userEmail}}</small><span class="chip">{{role==='OWNER'?'Owner':'Tenant'}}</span></div></div>
+   <div class="account-dropdown-head"><span class="account-avatar large">{{initials}}</span><div><strong>{{displayName}}</strong><small>{{userEmail}}</small><span class="chip">{{role==='OWNER'?'Owner':role==='ADMIN'?'Admin':'Tenant'}}</span></div></div>
    <button type="button" role="menuitem" (click)="openAccount()"><span aria-hidden="true">◉</span> Account details</button>
    <button type="button" role="menuitem" (click)="openSettings()"><span aria-hidden="true">⚙</span> Settings</button>
    <a role="menuitem" routerLink="/dashboard" (click)="menuOpen=false"><span aria-hidden="true">⌂</span> Dashboard</a>
+   <a role="menuitem" routerLink="/documents" (click)="menuOpen=false" *ngIf="role!=='ADMIN'"><span aria-hidden="true">▤</span> Documents</a>
    <div class="account-dropdown-divider"></div>
    <button type="button" role="menuitem" class="menu-logout" (click)="logout()"><span aria-hidden="true">↪</span> Log out</button>
   </div>
  </div>
-</ng-container><ng-template #guestNav><a routerLink="/" [routerLinkActiveOptions]="{exact:true}" routerLinkActive="nav-active">Find a home</a><a href="/#how-it-works">How it works</a><a href="/#owners">For owners</a><a routerLink="/login">Log in</a><a class="nav-signin" routerLink="/login">List your property</a></ng-template></nav></div></header>
+</div></div></header>
 <router-outlet></router-outlet><footer><div class="footer-inner"><strong>RentMove</strong><span>Rentals, short stays and 11-month agreements in Kerala.</span></div></footer>
 <div class="session-guard" *ngIf="showIdleWarning" role="alertdialog" aria-modal="true" aria-labelledby="session-title">
  <div class="session-guard-card"><h2 id="session-title">Still there?</h2>
@@ -49,8 +82,9 @@ const api='/api';
   <div class="modal-card" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" [attr.aria-label]="modal==='account'?'Account details':'Settings'">
    <div class="modal-head"><div><h2>{{modal==='account'?'Account details':'Settings'}}</h2></div><button type="button" class="modal-close" (click)="modal=''" aria-label="Close">×</button></div>
    <ng-container *ngIf="modal==='account'">
-    <div class="account-profile"><span class="account-avatar xl">{{initials}}</span><div><h3>{{displayName}}</h3><p class="muted">{{userEmail}}</p><span class="chip">{{role==='OWNER'?'Owner':'Tenant'}}</span></div></div>
-    <div class="detail-rows"><div><span>Signed in with</span><strong>{{providerLabel}}</strong></div><div><span>Account role</span><strong>{{role==='OWNER'?'Property owner':'Tenant'}}</strong></div><div><span>Session</span><strong>Active · cookies on this device</strong></div></div>
+    <div class="account-profile"><span class="account-avatar xl">{{initials}}</span><div><h3>{{displayName}}</h3><p class="muted">{{userEmail}}</p><span class="chip">{{role==='OWNER'?'Owner':role==='ADMIN'?'Admin':'Tenant'}}</span></div></div>
+    <div class="detail-rows"><div><span>Signed in with</span><strong>{{providerLabel}}</strong></div><div><span>Account role</span><strong>{{role==='OWNER'?'Property owner':role==='ADMIN'?'Administrator':'Tenant'}}</strong></div><div><span>Session</span><strong>Active on this device</strong></div></div>
+    <div class="settings-field"><button type="button" class="secondary" (click)="signOutEverywhere()">Sign out on all devices</button><p class="muted">Ends every session, including this one. Use it if you signed in on a shared or lost device.</p><p class="error" *ngIf="settingsNotice">{{settingsNotice}}</p></div>
     <p class="muted">This is a demo account. Personal data here is sample data only.</p>
    </ng-container>
    <ng-container *ngIf="modal==='settings'">
@@ -81,8 +115,17 @@ export class AppComponent implements OnDestroy {
  get initials(){return this.displayName.split(/[\s._-]+/).filter(Boolean).slice(0,2).map((x:string)=>x[0].toUpperCase()).join('')||'RM';}
  private emailFromToken(){const t=getToken();try{return JSON.parse(atob(t.split('.')[1]).replace(/-/g,'+').replace(/_/g,'/'))?.sub||'';}catch{return '';}}
  constructor(){if(getToken())this.stopWatch=startSessionWatch(()=>this.expire(),s=>{this.showIdleWarning=true;this.secondsLeft=s;},()=>{if(this.showIdleWarning)this.showIdleWarning=false;});}
- ngOnDestroy(){this.stopWatch?.();}
- private expire(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
+ ngOnDestroy(){this.stopWatch?.();clearInterval(this.bellTimer);}
+ // Notification bell: refreshed on each page change and every minute while signed in.
+ private router=inject(Router);
+ unread=0;bellOpen=false;bellItems:{id:number;title:string;body?:string;link?:string;createdAt:string;read:boolean}[]=[];
+ private bellTimer:any=getToken()?setInterval(()=>this.refreshBell(),60000):undefined;
+ private bellSub=this.router.events.subscribe(e=>{if(e instanceof NavigationEnd){this.bellOpen=false;this.refreshBell();}});
+ refreshBell(){if(!getToken()||!this.role)return;this.http.get<{unread:number}>('/api/notifications/unread').subscribe({next:x=>this.unread=x.unread,error:()=>{}});}
+ toggleBell(){this.bellOpen=!this.bellOpen;this.menuOpen=false;if(this.bellOpen)this.http.get<{unread:number;items:any[]}>('/api/notifications?limit=15').subscribe({next:x=>{this.unread=x.unread;this.bellItems=x.items;},error:()=>{}});}
+ openNotification(n:{id:number;link?:string;read:boolean}){if(!n.read){n.read=true;this.unread=Math.max(0,this.unread-1);this.http.post(`/api/notifications/${n.id}/read`,{}).subscribe({error:()=>{}});}this.bellOpen=false;if(n.link)this.router.navigateByUrl(n.link);}
+ readAll(){this.http.post('/api/notifications/read-all',{}).subscribe({next:()=>{this.unread=0;this.bellItems.forEach(i=>i.read=true);},error:()=>{}});}
+ private expire(){this.stopWatch?.();endSession();this.role='';this.menuOpen=false;location.assign('/login?reason=idle');}
  stay(){touch();this.showIdleWarning=false;}
  openAccount(){this.menuOpen=false;this.modal='account';this.settingsNotice='';}
  private http=inject(HttpClient);
@@ -92,12 +135,35 @@ export class AppComponent implements OnDestroy {
  private loadMessaging(){this.http.get<any>('/api/account/messaging').subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;},error:()=>this.messaging=null});}
  saveMessaging(){this.http.put<any>('/api/account/messaging',{phone:this.mobile,sms:this.wantSms,whatsapp:this.wantWhatsapp}).subscribe({next:m=>{this.messaging=m;this.mobile=m.phone||'';this.wantSms=m.sms;this.wantWhatsapp=m.whatsapp;this.settingsNotice=(m.sms||m.whatsapp)?`Saved. Rent reminders will also go to ${m.phone}.`:'Saved. Rent reminders will come by email only.';},error:e=>this.settingsNotice=e?.error?.detail||e?.error?.message||'Could not save reminder settings.'});}
  saveSettings(){const n=Math.min(480,Math.max(1,Number(this.idleMinutes)||30));localStorage.setItem('rentmove_idle_minutes',String(n));this.settingsNotice=`Saved. You'll be warned 2 minutes before ${n} minutes of inactivity.`;}
- logout(){this.stopWatch?.();clearSession();this.role='';this.menuOpen=false;location.href='/';}
+ logout(){this.stopWatch?.();endSession();this.role='';this.menuOpen=false;location.href='/';}
+ signOutEverywhere(){this.http.post(`${api}/account/sign-out-everywhere`,{}).subscribe({next:()=>{this.stopWatch?.();clearSession();location.assign('/login?reason=everywhere');},error:()=>this.settingsNotice='Could not sign out other devices. Try again.'});}
 }
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],templateUrl:'./home.html'})
 export class HomeComponent {
  http=inject(HttpClient);owner=getRole()==='OWNER';items:Listing[]=[];plots:Listing[]=[];plotsLoading=true;city='';category='';type='';stayType='';startDate='';endDate='';appliedStartDate='';appliedEndDate='';appliedStayType='';error='';dateError='';page=0;hasMore=false;loading=true;private searchSequence=0;
- constructor(){this.load();this.loadPlots()}
+ constructor(){this.load();this.loadPlots();this.http.get<{name:string}[]>(`${api}/places`).subscribe({next:x=>this.places=x.map(p=>p.name),error:()=>{}});if(this.signedIn)this.loadSaved();}
+ // ---- distance search and saved searches
+ places:string[]=[];radius:number|null=null;geo:{lat:number;lng:number}|null=null;searchNote='';signedIn=!!getToken();
+ saved:{id:number;name:string;alerts:boolean;criteria:any}[]=[];
+ thumb=thumbUrl;
+ private place(){const c=this.city.trim().toLowerCase();return this.places.find(p=>p.toLowerCase()===c)||null;}
+ nearMe(){
+  if(this.geo){this.geo=null;this.load();return;}
+  if(!navigator.geolocation){this.searchNote='Your browser cannot share its location. Type a place instead.';return;}
+  this.searchNote='Finding you…';
+  navigator.geolocation.getCurrentPosition(pos=>{this.geo={lat:+pos.coords.latitude.toFixed(4),lng:+pos.coords.longitude.toFixed(4)};this.city='';this.searchNote='';this.load();},
+   ()=>this.searchNote='Location was not shared. Type a place instead, such as Kakkanad.',{timeout:10000,maximumAge:600000});
+ }
+ private criteria(){const near=this.radius?this.place():null;
+  return {city:near?null:(this.city.trim()||null),near,radiusKm:near?this.radius:null,category:this.category||null,type:this.type||null,stayType:this.stayType||null};}
+ loadSaved(){this.http.get<any[]>(`${api}/saved-searches`).subscribe({next:x=>this.saved=x,error:()=>this.saved=[]});}
+ saveSearch(){
+  if(this.radius&&!this.place()){this.searchNote='Choose a place from the list to save a distance search.';return;}
+  this.http.post<any>(`${api}/saved-searches`,{criteria:this.criteria(),alerts:true}).subscribe({next:s=>{this.saved=[s,...this.saved];this.searchNote=`Saved. We'll email you when new listings match "${s.name}".`;},error:e=>this.searchNote=e.error?.detail||'Could not save the search.'});
+ }
+ applySaved(s:any){const c=s.criteria;this.geo=null;this.city=c.near||c.city||'';this.radius=c.radiusKm||null;this.category=c.category||'';this.type=c.type||'';this.stayType=c.stayType||'';this.startDate='';this.endDate='';this.load();}
+ toggleAlerts(s:any){const on=!s.alerts;this.http.patch(`${api}/saved-searches/${s.id}`,{alerts:on}).subscribe({next:()=>s.alerts=on,error:()=>{}});}
+ deleteSaved(s:any){this.http.delete(`${api}/saved-searches/${s.id}`).subscribe({next:()=>this.saved=this.saved.filter(x=>x.id!==s.id),error:()=>{}});}
  loadPlots(){const q=new URLSearchParams({type:'PLOT',page:'0'});this.http.get<Listing[]>(`${api}/properties?${q}`).subscribe({next:x=>{this.plots=x;this.plotsLoading=false},error:()=>{this.plots=[];this.plotsLoading=false}})}
  browsePlots(){this.category='';this.type='PLOT';this.stayType='';this.startDate='';this.endDate='';this.dateError='';this.changeStayType();document.getElementById('homes')?.scrollIntoView({behavior:'smooth',block:'start'});}
  changeStayType(){if(this.stayType){this.category='RENT';}if(this.stayType==='LONG_TERM'){this.startDate='';this.endDate='';this.dateError='';}this.load();}
@@ -106,7 +172,11 @@ export class HomeComponent {
   if(this.startDate&&!this.endDate){this.dateError='Choose a Through date as well as a From date.';this.loading=false;return;}
   if(!this.startDate&&this.endDate){this.dateError='Choose a From date as well as a Through date.';this.loading=false;return;}
   if(this.startDate&&this.endDate&&this.startDate>this.endDate){this.dateError='The Through date must be on or after the From date.';this.loading=false;return;}
-  const q=new URLSearchParams();q.set('page',String(page));if(this.city)q.set('city',this.city);if(this.category)q.set('category',this.category);if(this.type)q.set('type',this.type);if(this.stayType)q.set('stayType',this.stayType);
+  const q=new URLSearchParams();q.set('page',String(page));
+  if(this.geo){q.set('lat',String(this.geo.lat));q.set('lng',String(this.geo.lng));q.set('radiusKm',String(this.radius||10));}
+  else if(this.radius){const near=this.place();if(!near){this.searchNote='Choose a place from the list to search by distance, such as Kakkanad.';this.loading=false;return;}q.set('near',near);q.set('radiusKm',String(this.radius));}
+  else if(this.city)q.set('city',this.city);
+  this.searchNote='';if(this.category)q.set('category',this.category);if(this.type)q.set('type',this.type);if(this.stayType)q.set('stayType',this.stayType);
   const appliedStart=this.startDate,appliedEnd=this.endDate,appliedStay=this.stayType;
   if(appliedStart&&appliedEnd){q.set('startDate',appliedStart);q.set('endDate',appliedEnd)}
   this.http.get<Listing[]>(`${api}/properties?${q}`,{observe:'response'}).subscribe({next:x=>{if(sequence!==this.searchSequence)return;this.items=x.body||[];this.page=page;this.appliedStartDate=appliedStart;this.appliedEndDate=appliedEnd;this.appliedStayType=appliedStay;this.hasMore=x.headers.get('X-Has-More')==='true';this.loading=false;this.error=''},error:e=>{if(sequence===this.searchSequence){this.loading=false;this.error=e.error?.detail||'Could not load listings. Is the backend running?'}}});
@@ -193,7 +263,7 @@ export class DetailComponent {
 export class AuthComponent {
  http=inject(HttpClient);route=inject(ActivatedRoute);zone=inject(NgZone);register=false;name='';email='';password='';role='USER';error='';
  googleEnabled=false;googleDemo=false;googleDemoRole='USER';clientId='';
- idleNotice=new URLSearchParams(location.search).get('reason')==='idle'?'Your session ended after a period of inactivity. Log in again to continue.':'';
+ idleNotice=({idle:'Your session ended after a period of inactivity. Log in again to continue.',expired:'Your session has ended. Log in again to continue.',everywhere:'You have been signed out on all devices.'} as Record<string,string>)[new URLSearchParams(location.search).get('reason')||'']||'';
  constructor(){
   this.http.get<{clientId:string;enabled:boolean;demoEnabled:boolean}>(`${api}/auth/google/config`).subscribe({next:c=>{
    this.googleEnabled=c.enabled;this.googleDemo=c.demoEnabled;this.clientId=c.clientId;
@@ -364,14 +434,20 @@ export class DashboardComponent {
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`<main class="wrap narrow"><a routerLink="/dashboard">← Dashboard</a><h1>{{id ? 'Edit property' : 'List a property'}}</h1><form class="panel form" (ngSubmit)="save()"><input name="title" [(ngModel)]="p.title" placeholder="Property title" required><textarea name="description" [(ngModel)]="p.description" placeholder="Description" required></textarea><input name="city" [(ngModel)]="p.city" placeholder="City" required><input name="locality" [(ngModel)]="p.locality" placeholder="Locality"><input name="state" [(ngModel)]="p.state" placeholder="State"><select name="category" [(ngModel)]="p.category"><option>RENT</option><option>SALE</option></select><select name="propertyType" [(ngModel)]="p.propertyType"><option>APARTMENT</option><option>HOUSE</option><option>ROOM</option><option>PLOT</option></select><input name="price" [(ngModel)]="p.price" type="number" min="1" placeholder="Price in INR" required><input name="areaSqft" [(ngModel)]="p.areaSqft" type="number" placeholder="Area (sq ft)">
 <div *ngIf="p.category==='RENT'" class="availability-fields"><label class="field-label" for="stayType">Stay type</label><select id="stayType" name="stayType" [(ngModel)]="p.stayType"><option value="UNSPECIFIED">Not specified</option><option value="SHORT_TERM">Short-term stays</option><option value="LONG_TERM">Long-term stays</option><option value="BOTH">Short and long term</option></select><label class="field-label" for="securityDeposit">Security deposit (₹)</label><input id="securityDeposit" name="securityDeposit" type="number" min="0" step="0.01" [(ngModel)]="p.securityDeposit" placeholder="Enter 0 if no deposit"><label class="field-label" for="rentalConditions">Owner conditions</label><textarea id="rentalConditions" name="rentalConditions" [(ngModel)]="p.rentalConditions" maxlength="2000" placeholder="Pets, occupancy, maintenance and other conditions"></textarea><div class="form-grid"><div><label class="field-label" for="availableFrom">Available from</label><input id="availableFrom" name="availableFrom" type="date" [(ngModel)]="p.availableFrom"></div><div><label class="field-label" for="availableUntil">Available through (inclusive)</label><input id="availableUntil" name="availableUntil" type="date" [(ngModel)]="p.availableUntil"></div></div><p class="muted">Set stay type and deposit to accept direct requests. Set both dates to appear in date-filtered searches.</p></div>
 <div *ngIf="p.category==='RENT' && p.propertyType!=='PLOT' && (p.stayType==='SHORT_TERM' || p.stayType==='BOTH')"><label class="field-label" for="nightlyRate">Short-stay nightly rate (₹)</label><input id="nightlyRate" name="nightlyRate" type="number" min="0.01" step="0.01" [(ngModel)]="p.nightlyRate" placeholder="Price per night"><p class="muted">Separate from monthly rent. Instant booking is not yet available.</p></div>
+<fieldset class="pin-fields"><legend>Map pin (optional)</legend><p class="muted">Without a pin, distance search places the listing at the centre of its locality or city. Add one for "near me" results to be exact.</p>
+<div class="pin-row"><label>Latitude<input name="latitude" type="number" step="0.0001" min="6" max="37" [(ngModel)]="p.latitude" placeholder="10.0159"></label><label>Longitude<input name="longitude" type="number" step="0.0001" min="68" max="98" [(ngModel)]="p.longitude" placeholder="76.3419"></label>
+<button type="button" class="secondary" (click)="pinHere()">Use my location</button><button type="button" class="link" *ngIf="p.latitude!=null||p.longitude!=null" (click)="p.latitude=null;p.longitude=null">Remove pin</button></div><p class="muted" *ngIf="pinNote">{{pinNote}}</p></fieldset>
 <label class="field-label">Property photos</label>
 <div class="upload-box"><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple (change)="onFiles($event)" [disabled]="uploading"><p class="muted">Upload up to 10 photos (JPG, PNG, WebP or GIF, max 8 MB each). The first photo becomes the cover.</p><p *ngIf="uploading" class="notice">Uploading photos…</p><p *ngIf="uploadError" class="error">{{uploadError}}</p><div class="thumb-row" *ngIf="imageUrls.length"><div *ngFor="let img of imageUrls; let i=index"><img [src]="img" alt="Property photo" width="96" height="68" style="object-fit:cover"><div><button type="button" (click)="cover(i)" [disabled]="i===0">{{i===0 ? 'Cover' : 'Set cover'}}</button><button type="button" (click)="remove(i)">Remove</button></div></div></div></div>
 <label class="field-label">Or paste an image URL</label><input name="imageUrl" [(ngModel)]="p.imageUrl" placeholder="https://... (optional if you uploaded photos)">
 <button [disabled]="uploading || loading">{{id ? 'Save changes' : 'Publish listing'}}</button><p class="error">{{error}}</p></form></main>`})
 export class NewPropertyComponent {
  http=inject(HttpClient);router=inject(Router);route=inject(ActivatedRoute);id=this.route.snapshot.paramMap.get('id');loading=false;error='';uploadError='';uploading=false;imageUrls:string[]=[];
- p={title:'',description:'',city:'',locality:'',state:'Kerala',category:'RENT',propertyType:'APARTMENT',price:0,areaSqft:0,imageUrl:'',stayType:'UNSPECIFIED',availableFrom:'',availableUntil:'',securityDeposit:null as number|null,rentalConditions:'',nightlyRate:null as number|null};
- constructor(){if(this.id){this.loading=true;this.http.get<Listing>(`${api}/properties/mine/${this.id}`).subscribe({next:x=>{this.p={title:x.title,description:x.description,city:x.city,locality:x.locality||'',state:x.state,category:x.category,propertyType:x.propertyType,price:x.price,areaSqft:x.areaSqft,imageUrl:'',stayType:x.stayType||'UNSPECIFIED',availableFrom:x.availableFrom||'',availableUntil:x.availableUntil||'',securityDeposit:x.securityDeposit??null,rentalConditions:x.rentalConditions||'',nightlyRate:x.nightlyRate??null};this.imageUrls=x.images?.length?[...x.images]:(x.imageUrl?[x.imageUrl]:[]);this.loading=false},error:e=>{this.error=e.error?.detail||'Could not load listing.';this.loading=false}})}}
+ p={title:'',description:'',city:'',locality:'',state:'Kerala',category:'RENT',propertyType:'APARTMENT',price:0,areaSqft:0,imageUrl:'',stayType:'UNSPECIFIED',availableFrom:'',availableUntil:'',securityDeposit:null as number|null,rentalConditions:'',nightlyRate:null as number|null,latitude:null as number|null,longitude:null as number|null};
+ pinNote='';
+ pinHere(){if(!navigator.geolocation){this.pinNote='Your browser cannot share its location.';return;}this.pinNote='Finding you…';
+  navigator.geolocation.getCurrentPosition(pos=>{this.p.latitude=+pos.coords.latitude.toFixed(5);this.p.longitude=+pos.coords.longitude.toFixed(5);this.pinNote='Pinned where you are now. Only do this while standing at the property.';},()=>this.pinNote='Location was not shared. Type the coordinates instead.',{timeout:10000});}
+ constructor(){if(this.id){this.loading=true;this.http.get<Listing>(`${api}/properties/mine/${this.id}`).subscribe({next:x=>{this.p={title:x.title,description:x.description,city:x.city,locality:x.locality||'',state:x.state,category:x.category,propertyType:x.propertyType,price:x.price,areaSqft:x.areaSqft,imageUrl:'',stayType:x.stayType||'UNSPECIFIED',availableFrom:x.availableFrom||'',availableUntil:x.availableUntil||'',securityDeposit:x.securityDeposit??null,rentalConditions:x.rentalConditions||'',nightlyRate:x.nightlyRate??null,latitude:x.locationPinned?x.latitude??null:null,longitude:x.locationPinned?x.longitude??null:null};this.imageUrls=x.images?.length?[...x.images]:(x.imageUrl?[x.imageUrl]:[]);this.loading=false},error:e=>{this.error=e.error?.detail||'Could not load listing.';this.loading=false}})}}
  cover(index:number){const [img]=this.imageUrls.splice(index,1);this.imageUrls.unshift(img)}
  async onFiles(event:Event){
   const input=event.target as HTMLInputElement;const files=Array.from(input.files||[]);input.value='';
@@ -385,6 +461,7 @@ export class NewPropertyComponent {
  remove(index:number){this.imageUrls.splice(index,1);}
  save(){
   if(this.uploading){this.error='Please wait for the photo uploads to finish.';return;}
+  if((this.p.latitude==null)!==(this.p.longitude==null)){this.error='Give both latitude and longitude for the map pin, or remove it.';return;}
   const urls=[...this.imageUrls];if(this.p.imageUrl.trim())urls.push(this.p.imageUrl.trim());if(urls.length>10){this.error='A property can have at most 10 photos.';return;}
   const body={...this.p,imageUrls:urls,availableFrom:this.p.category==='RENT'?(this.p.availableFrom||null):null,availableUntil:this.p.category==='RENT'?(this.p.availableUntil||null):null,stayType:this.p.category==='RENT'?this.p.stayType:'UNSPECIFIED'};
   (this.id?this.http.put(`${api}/properties/${this.id}`,body):this.http.post(`${api}/properties`,body)).subscribe({
@@ -429,4 +506,4 @@ export class EnquiriesComponent {
  refresh(){if(!this.selected)return;const id=this.selected.id;this.loading=true;this.http.get<ConversationMessage[]>(`${api}/enquiries/${id}/messages`).subscribe({next:x=>{if(this.selected?.id===id){this.messages=x;this.loading=false}},error:e=>{if(this.selected?.id===id){this.error=e.error?.detail||'Could not load messages.';this.loading=false}}})}
  send(){if(!this.selected||!this.reply.trim()||this.sending)return;const id=this.selected.id;const body=this.reply.trim();this.sending=true;this.error='';this.http.post<ConversationMessage>(`${api}/enquiries/${id}/messages`,{body}).subscribe({next:()=>{this.sending=false;if(this.selected?.id===id){this.reply='';this.refresh()}},error:e=>{this.sending=false;this.error=e.error?.detail||'Could not send your message.'}})}
 }
-export const routes:Routes=[{path:'',component:HomeComponent},{path:'property/:id',component:DetailComponent},{path:'login',component:AuthComponent},{path:'dashboard',component:DashboardComponent},{path:'new',component:NewPropertyComponent},{path:'edit/:id',component:NewPropertyComponent},{path:'calendar/:id',component:CalendarComponent},{path:'rentals',component:RentalsComponent},{path:'invoices',component:InvoicesComponent},{path:'bills',component:BillsComponent},{path:'payments',component:PaymentsComponent},{path:'premium',component:PremiumComponent},{path:'insights',component:InsightsComponent},{path:'admin',component:AdminComponent},{path:'deposits',component:DepositsComponent},{path:'maintenance',component:MaintenanceComponent},{path:'messages',component:EnquiriesComponent},{path:'verify',component:VerifyComponent},{path:'verify/:code',component:VerifyComponent},{path:'enquiries',redirectTo:'messages',pathMatch:'full'},{path:'**',redirectTo:''}];
+export const routes:Routes=[{path:'',component:HomeComponent},{path:'property/:id',component:DetailComponent},{path:'login',component:AuthComponent},{path:'dashboard',component:DashboardComponent},{path:'new',component:NewPropertyComponent},{path:'edit/:id',component:NewPropertyComponent},{path:'calendar/:id',component:CalendarComponent},{path:'rentals',component:RentalsComponent},{path:'invoices',component:InvoicesComponent},{path:'bills',component:BillsComponent},{path:'payments',component:PaymentsComponent},{path:'premium',component:PremiumComponent},{path:'insights',component:InsightsComponent},{path:'admin',component:AdminComponent},{path:'deposits',component:DepositsComponent},{path:'reports',component:ReportsComponent},{path:'documents',component:DocumentsComponent},{path:'maintenance',component:MaintenanceComponent},{path:'messages',component:EnquiriesComponent},{path:'verify',component:VerifyComponent},{path:'verify/:code',component:VerifyComponent},{path:'enquiries',redirectTo:'messages',pathMatch:'full'},{path:'**',redirectTo:''}];

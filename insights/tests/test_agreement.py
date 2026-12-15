@@ -191,3 +191,18 @@ def test_stamp_paper_has_initials_on_every_page_and_no_draft_banner():
 def test_bad_layout_options_are_refused(kwargs, msg):
     with pytest.raises(AgreementError, match=msg):
         build_agreement_pdf(data(), **kwargs)
+
+
+def test_agreed_late_fee_and_notice_period_are_printed():
+    text, _ = text_of(build_agreement_pdf(data(late_fee_type="FLAT", late_fee_value=Decimal("500.00"),
+                                               late_fee_grace_days=5, notice_days=60)))
+    assert "unpaid 5 days after it is due, a one-time late fee of" in text
+    assert "500" in text.split("one-time late fee of", 1)[1][:30]
+    assert "giving 60 days' written notice" in text
+
+
+def test_percentage_late_fee_and_no_late_fee():
+    text, _ = text_of(build_agreement_pdf(data(late_fee_type="PERCENT", late_fee_value=Decimal("2.50"), late_fee_grace_days=1)))
+    assert "unpaid 1 day after it is due, a one-time late fee of 2.5% of that month's rent" in text
+    text, _ = text_of(build_agreement_pdf(data()))
+    assert "late fee" not in text

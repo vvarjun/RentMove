@@ -35,6 +35,20 @@ public final class DepositRules {
   return null;
  }
 
+ /** Weekly reminders while a refund is overdue, for at most this many weeks. */
+ public static final int MAX_REMINDER_WEEKS = 8;
+
+ /**
+  * Which overdue-refund reminder is due today: 0 on the first day after the due date, 1 a week later, and so on;
+  * empty while the refund is not overdue or after {@link #MAX_REMINDER_WEEKS} reminders. The caller sends each
+  * week's reminder at most once, so a missed daily run is caught up the next day.
+  */
+ public static java.util.OptionalInt overdueReminderWeek(LocalDate dueBy, LocalDate today) {
+  if (dueBy == null || !today.isAfter(dueBy)) return java.util.OptionalInt.empty();
+  long week = (java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) - 1) / 7;
+  return week < MAX_REMINDER_WEEKS ? java.util.OptionalInt.of((int) week) : java.util.OptionalInt.empty();
+ }
+
  public static LocalDate refundDueBy(LocalDate tenancyEnd) { return tenancyEnd == null ? null : tenancyEnd.plusDays(REFUND_DAYS); }
 
  public static BigDecimal money(BigDecimal v) { return v.setScale(2, RoundingMode.HALF_UP); }

@@ -26,6 +26,19 @@ public final class MaintenanceRules {
   return s == Status.OPEN && raisedAt != null && now.isAfter(respondBy(raisedAt, p));
  }
 
+ /** Reminders about an unanswered request stop after this many. */
+ public static final int MAX_OVERDUE_REMINDERS = 3;
+
+ /**
+  * Which overdue reminder is due: 0 while within the target, then 1 once the target passes, 2 after twice the
+  * target, and so on, up to {@link #MAX_OVERDUE_REMINDERS}. Only open requests (no response yet) count.
+  */
+ public static int overdueStage(Status s, Instant raisedAt, Priority p, Instant now) {
+  if (!overdue(s, raisedAt, p, now)) return 0;
+  long periods = Duration.between(raisedAt, now).toMillis() / responseTarget(p).toMillis();
+  return (int) Math.min(MAX_OVERDUE_REMINDERS, periods);
+ }
+
  /**
   * Whether {@code actor} may move a request from {@code from} to {@code to}.
   * @param raisedByActor whether the actor raised this request (only the raiser cancels)

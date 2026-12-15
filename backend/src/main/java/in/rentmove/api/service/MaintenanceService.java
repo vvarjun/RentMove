@@ -21,6 +21,8 @@ import java.util.*;
 @Service
 public class MaintenanceService {
  public static final int MAX_PHOTOS = 6;
+ private static final java.time.format.DateTimeFormatter DAY =
+   java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(DepositRules.INDIA);
 
  public record NewRequest(@NotNull Long agreementId, @NotBlank @Size(max = 120) String title,
                           @NotBlank @Size(max = 2000) String description, @NotNull MaintenanceRequest.Category category,
@@ -40,9 +42,42 @@ public class MaintenanceService {
  private final AgreementRepository agreements;
  private final MaintenanceRequestRepository requests;
  private final OutboxService outbox;
+ private final PrivatePhotos privatePhotos;
+ private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
- public MaintenanceService(AgreementRepository agreements, MaintenanceRequestRepository requests, OutboxService outbox) {
-  this.agreements = agreements; this.requests = requests; this.outbox = outbox;
+ public MaintenanceService(AgreementRepository agreements, MaintenanceRequestRepository requests, OutboxService outbox,
+                           PrivatePhotos privatePhotos, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+  this.agreements = agreements; this.requests = requests; this.outbox = outbox; this.privatePhotos = privatePhotos; this.jdbc = jdbc;
+ }
+
+ /**
+  * Reminds the owner about requests still open past the response target (once when it passes, then again at each
+  * further target period, at most three times) and tells the tenant the owner was reminded the first time.
+  */
+ @Transactional public int remindOverdue(Instant now) {
+  int sent = 0;
+  // Raise times come from the database: an entity created in this transaction has no created_at loaded yet.
+  Map<Long, Instant> raised = new HashMap<>();
+  jdbc.query("SELECT id, created_at FROM maintenance_requests WHERE status = 'OPEN'", rs -> { raised.put(rs.getLong(1), rs.getTimestamp(2).toInstant()); });
+  for (MaintenanceRequest m : requests.findByStatus(MaintenanceRequest.Status.OPEN)) {
+   Instant raisedAt = raised.get(m.id);
+   int stage = MaintenanceRules.overdueStage(m.status, raisedAt, m.priority, now);
+   if (stage == 0) continue;
+   Agreement a = m.agreement;
+   String target = switch (m.priority) { case URGENT -> "1 day"; case HIGH -> "3 days"; case NORMAL -> "7 days"; case LOW -> "14 days"; };
+   if (outbox.email("MAINTENANCE_OVERDUE", a.owner.email, (stage > 1 ? "Still waiting: " : "Response overdue: ") + m.title,
+     hello(a.owner.name) + "\"" + m.title + "\" at " + a.property.title + " was raised by " + m.raisedBy.name + " on "
+       + DAY.format(raisedAt) + " and has not been started. RentMove's response target for a "
+       + m.priority.name().toLowerCase(Locale.ROOT) + " priority request is " + target + ".\n\nOpen the Repairs page in RentMove to "
+       + "assign someone, set a visit date and mark it in progress, or reply to explain the delay.",
+     "MNT:" + m.id + ":OVERDUE:" + stage)) sent++;
+   AppUser tenant = a.owner.id.equals(m.raisedBy.id) ? a.tenant : m.raisedBy;
+   if (stage == 1 && outbox.email("MAINTENANCE_OVERDUE", tenant.email, "We have reminded the owner: " + m.title,
+     hello(tenant.name) + "Your request \"" + m.title + "\" has passed RentMove's " + target + " response target, so we have "
+       + "reminded " + a.owner.name + ". If the problem is a safety risk, contact the owner by phone as well.",
+     "MNT:" + m.id + ":OVERDUE:1:TENANT")) sent++;
+  }
+  return sent;
  }
 
  @Transactional public List<View> list(AppUser user) {
@@ -181,7 +216,7 @@ public class MaintenanceService {
   List<String> out = in == null ? List.of() : in;
   if (out.size() > MAX_PHOTOS) throw bad("At most " + MAX_PHOTOS + " photos");
   for (String p : out) if (!InspectionService.validPhoto(p)) throw bad("Photos must be uploaded through RentMove");
-  return out;
+  return out.stream().map(PrivatePhotos::canonical).toList();
  }
 
  private View view(MaintenanceRequest m, AppUser user) {
@@ -194,7 +229,7 @@ public class MaintenanceService {
   Instant created = m.createdAt == null ? now : m.createdAt;
   return new View(m.id, a.id, a.property.title, a.owner.name, a.tenant.name, actor.name(), m.raisedBy.name, raisedByMe,
     m.title, m.description, m.category.name(), m.priority.name(), m.status.name(),
-    m.photos == null ? List.of() : List.of(m.photos.split("\n")), m.vendorName, m.vendorPhone, m.visitOn, m.cost,
+    m.photos == null ? List.of() : privatePhotos.sign(List.of(m.photos.split("\n"))), m.vendorName, m.vendorPhone, m.visitOn, m.cost,
     m.costBorneBy == null ? null : m.costBorneBy.name(), created, MaintenanceRules.respondBy(created, m.priority),
     MaintenanceRules.overdue(m.status, created, m.priority, now), m.startedAt, m.resolvedAt, m.closedAt, allowed,
     m.updates.stream().map(u -> new UpdateView(u.id, u.author.name, u.author.id.equals(user.id), u.body,

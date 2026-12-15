@@ -5,7 +5,8 @@
 #   ./scripts/demo-tunnel.sh --restart  # run forever, restarting the tunnel if it drops
 #
 # The URL is random and changes every time cloudflared starts, so re-share it after a
-# restart. Keep the API (8080) and UI (4200) running first. Use test-mode Razorpay only,
+# restart. Keep the API (8080) and UI (4200) running first. Start the API with
+# DEMO_DATA=true FORWARD_HEADERS_STRATEGY=native so rate limits see each visitor's address. Use test-mode Razorpay only,
 # never upload real documents, and stop the tunnel when the demo ends.
 
 set -u

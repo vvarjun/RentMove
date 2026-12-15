@@ -30,6 +30,8 @@ public class AgreementDraftPdf {
     "Term: " + agreement.termType() + "; start: " + agreement.startDate() + "; end: " + (agreement.endDate() == null ? "not specified" : agreement.endDate()),
     "Monthly rent: INR " + agreement.rentAmount().toPlainString() + "; security deposit: INR " + agreement.depositAmount().toPlainString(),
     "Billing day: " + agreement.billingDay(),
+    "Late fee: " + (agreement.terms() == null ? "No late fee" : agreement.terms().lateFeeText()) + "; notice period: "
+      + (agreement.terms() == null ? 30 : agreement.terms().noticeDays()) + " days",
     "Owner conditions: " + (agreement.ownerTermsSnapshot() == null || agreement.ownerTermsSnapshot().isBlank() ? "Not recorded" : agreement.ownerTermsSnapshot()),
     "Additional notes: " + (agreement.notes() == null || agreement.notes().isBlank() ? "Not recorded" : agreement.notes()),
     "Important: deposit payment status, utility allocation, repairs, notice, termination, inventory and other legal terms are not established by this summary. Do not sign without completing and reviewing the agreement.",

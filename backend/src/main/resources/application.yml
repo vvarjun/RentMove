@@ -1,3 +1,7 @@
+# Behind a reverse proxy, set FORWARD_HEADERS_STRATEGY=native so the client's address (used by rate limits
+# and the audit log) comes from X-Forwarded-For. Leave it off when clients connect directly.
+server:
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/rentmove}
@@ -16,7 +20,19 @@ spring:
 app:
   jwt-secret: ${JWT_SECRET:local-dev-secret-change-before-production-1234567890}
   cors-origin: ${CORS_ORIGIN:http://localhost:4200}
+  # Where people open RentMove; used for links in emails.
+  public-url: ${PUBLIC_URL:http://localhost:4200}
   upload-dir: ${UPLOAD_DIR:uploads}
+  auth:
+    access-minutes: ${AUTH_ACCESS_MINUTES:15}
+    refresh-days: ${AUTH_REFRESH_DAYS:30}
+    # Must be true when served over HTTPS (production checks enforce it).
+    secure-cookie: ${AUTH_COOKIE_SECURE:false}
+  rate-limits:
+    enabled: ${RATE_LIMITS_ENABLED:true}
+  # Prometheus scrapes /actuator/prometheus with basic auth (any username, this as the password).
+  # Left empty, metrics are served only to requests from this machine.
+  metrics-token: ${METRICS_TOKEN:}
   photos:
     # Leave PHOTOS_BUCKET empty to keep listing photos on local disk (upload-dir).
     bucket: ${PHOTOS_BUCKET:}
@@ -65,3 +81,17 @@ app:
     stay-commission-premium-percent: ${STAY_COMMISSION_PREMIUM_PERCENT:7}
     premium-price: ${PREMIUM_PRICE:499}
     premium-days: ${PREMIUM_DAYS:30}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: rentmove-api
