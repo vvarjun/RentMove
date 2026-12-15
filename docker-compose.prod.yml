@@ -10,7 +10,8 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes: ["rentmove_db:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rentmove -d rentmove"]
+      # Over TCP: during first start-up the image runs a socket-only server, which would look healthy too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rentmove -d rentmove"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -60,6 +61,8 @@ services:
     build: ./insights
     restart: unless-stopped
     command: ["python", "-m", "app.notifier"]
+    healthcheck:
+      disable: true   # the image's check calls the insights HTTP server, which this worker does not run
     depends_on:
       db: { condition: service_healthy }
     environment:

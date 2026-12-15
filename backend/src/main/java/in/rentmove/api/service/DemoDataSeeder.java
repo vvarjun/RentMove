@@ -24,6 +24,7 @@ import java.util.List;
  *   demo.owner@rentmove.local   OWNER
  *   demo.tenant@rentmove.local  USER
  *   demo.tenant2@rentmove.local USER
+ *   demo.admin@rentmove.local   ADMIN
  */
 @Component
 @ConditionalOnProperty(name="app.demo-data",havingValue="true")
@@ -33,9 +34,11 @@ public class DemoDataSeeder implements ApplicationRunner {
  public static final String OWNER_EMAIL="demo.owner@rentmove.local";
  public static final String TENANT_EMAIL="demo.tenant@rentmove.local";
  public static final String TENANT2_EMAIL="demo.tenant2@rentmove.local";
- /** The shared accounts printed on the login page; anyone with the demo link signs in with them. */
- public static boolean isDemoAccount(String email){return OWNER_EMAIL.equals(email)||TENANT_EMAIL.equals(email)||TENANT2_EMAIL.equals(email);}
- private static final String PASSWORD="password123";
+ public static final String ADMIN_EMAIL="demo.admin@rentmove.local";
+ /** The shared password of every demo account. Demo data cannot be switched on in the prod profile. */
+ public static final String PASSWORD="password123";
+ /** The shared accounts offered on the login page; anyone with the demo link signs in with them. */
+ public static boolean isDemoAccount(String email){return OWNER_EMAIL.equals(email)||TENANT_EMAIL.equals(email)||TENANT2_EMAIL.equals(email)||ADMIN_EMAIL.equals(email);}
 
  private final UserRepository users;
  private final PropertyRepository properties;
@@ -68,6 +71,7 @@ public class DemoDataSeeder implements ApplicationRunner {
   AppUser owner=user("Meera Nair",OWNER_EMAIL,AppUser.Role.OWNER);
   AppUser tenant=user("Arun Menon",TENANT_EMAIL,AppUser.Role.USER);
   AppUser tenant2=user("Divya Pillai",TENANT2_EMAIL,AppUser.Role.USER);
+  AppUser admin=user("Rahul Varma",ADMIN_EMAIL,AppUser.Role.ADMIN);
 
   Property kochi=property(owner,"Marine Drive 2BHK with backwater view",
     "Bright two-bedroom apartment a short walk from Marine Drive. Covered parking, lift, power backup and a balcony facing the backwaters.",
@@ -171,7 +175,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     "Joseph Waterproofing","+91 98470 12345",today.plusDays(2),null,null));
 
   // The demo owner has been checked by an admin, and the tenant keeps an eye out for homes near Kakkanad.
-  jdbc.update("update app_users set verified_at=now(),verification_note=? where id=?","Aadhaar and Marine Drive sale deed checked",owner.id);
+  jdbc.update("update app_users set verified_at=now(),verified_by=?,verification_note=? where id=?",admin.id,"Aadhaar and Marine Drive sale deed checked",owner.id);
   jdbc.update("insert into saved_searches(user_id,name,criteria,alerts) values (?,?,?::jsonb,true)",tenant.id,
     "Rentals within 15 km of Kakkanad","{\"category\":\"RENT\",\"near\":\"Kakkanad\",\"radiusKm\":15}");
   // An individual landlord: PAN on file (tenants need it for TDS and HRA), not GST-registered.

@@ -1,0 +1,48 @@
+# Public demo on top of docker-compose.prod.yml: demo data, HTTPS through Caddy, and memory limits that fit a 2 GB server.
+#
+#   docker compose -f docker-compose.prod.yml -f deploy/demo/docker-compose.demo.yml --env-file .env.prod up -d --build
+#
+# Not for real users: anyone with the link signs in with the shared demo accounts, and deploy/demo/reset-demo.sh
+# wipes the database every night.
+services:
+  backend:
+    environment:
+      DEMO_DATA: "true"            # seeds the demo accounts and listings; refused by the prod profile
+      SPRING_PROFILES_ACTIVE: ""   # demo profile: long-term agreements and the sandbox eSign stay enabled
+      AUTH_COOKIE_SECURE: "true"
+      FORWARD_HEADERS_STRATEGY: native
+    mem_limit: 768m                # the JVM takes 75% of this as heap
+
+  insights:
+    environment:
+      AGREEMENT_GENERATION_ENABLED: "true"   # the stamp-paper and draft agreement PDFs are part of the demo
+    mem_limit: 256m
+
+  notifier:
+    environment:
+      NOTIFY_MODE: console         # emails are logged, never sent: demo accounts use made-up addresses
+      MESSAGING_MODE: console
+    mem_limit: 128m
+
+  web:
+    ports: !reset []               # only Caddy is reachable from outside
+    volumes:
+      - ./deploy/demo/realip.conf:/etc/nginx/conf.d/00-realip.conf:ro
+    mem_limit: 64m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["80:80", "443:443"]
+    environment:
+      DEMO_HOST: ${DEMO_HOST:?set DEMO_HOST, e.g. rentmove.203-0-113-5.sslip.io}
+    volumes:
+      - ./deploy/demo/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 64m
+
+volumes:
+  caddy_data:
+  caddy_config:

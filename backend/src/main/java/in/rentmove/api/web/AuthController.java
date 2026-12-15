@@ -74,6 +74,18 @@ import java.util.Optional;
   return signedIn(u, "PASSWORD");
  }
 
+ public record DemoAccount(String email, String name, String role, String shows) {}
+ public record DemoInfo(boolean enabled, String password, java.util.List<DemoAccount> accounts) {}
+
+ /** The shared demo accounts, offered on the login page while demo data is on (never in prod; see ProductionSecurityChecks). */
+ @GetMapping("/demo") public DemoInfo demo() {
+  if (!demoData) return new DemoInfo(false, null, java.util.List.of());
+  return new DemoInfo(true, DemoDataSeeder.PASSWORD, java.util.List.of(
+    new DemoAccount(DemoDataSeeder.OWNER_EMAIL, "Meera Nair", "Owner", "Listings, rent roll, reports, tax and repairs"),
+    new DemoAccount(DemoDataSeeder.TENANT_EMAIL, "Arun Menon", "Tenant", "Rent with late fees, deposit, repairs and saved searches"),
+    new DemoAccount(DemoDataSeeder.ADMIN_EMAIL, "Rahul Varma", "Admin", "Moderation, owner verification and the audit log")));
+ }
+
  /** Rotates the refresh cookie and returns a new access token. */
  @PostMapping("/refresh") public ResponseEntity<Token> refresh(@CookieValue(name = SessionTokens.COOKIE, required = false) String cookie) {
   return sessions.refresh(cookie).map(r -> ResponseEntity.ok()
